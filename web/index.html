@@ -61,7 +61,7 @@ h1{font-size:27px;line-height:1.3;margin:0;font-weight:700}
 .scard.on{background:var(--accent-dark);border-color:var(--accent-dark);color:#fff;font-weight:600}
 .scard.on .badge{background:rgba(255,255,255,.2);color:#fff}
 .scard.center{justify-content:center}
-.scard.star{border-color:var(--accent);color:var(--accent-dark);font-weight:600}
+.scard.star{grid-column:1/-1;border-color:var(--accent);color:var(--accent-dark);font-weight:600}
 @media (prefers-color-scheme:dark){.scard .badge{color:#ffd3e3}.scard.star{color:var(--accent)}}
 .scard.star.on{color:#fff}
 
@@ -228,7 +228,7 @@ dialog ol{padding-left:20px;margin:6px 0 14px;line-height:1.8}
       <div class="f c2 half"><label for="mkt">市場</label><select id="mkt"><option value="">全部市場</option><option>上市</option><option>上櫃</option></select></div>
       <div class="f c3 half"><label for="minClose">最低收盤價（元）</label><input id="minClose" type="number" value="200" min="0" step="1" inputmode="decimal"></div>
       <div class="f c3 half"><label for="minVinc">最低量增幅（%）</label><input id="minVinc" type="number" placeholder="不限" inputmode="decimal"></div>
-      <div class="f c3 full"><label for="sort">排序</label>
+      <div class="f c3 full" hidden><label for="sort">排序</label>
         <select id="sort">
           <option value="cDesc">收盤價：高到低</option><option value="cAsc">收盤價：低到高</option>
           <option value="chg">今日漲跌幅：高到低</option><option value="vinc">量增幅：高到低</option>
