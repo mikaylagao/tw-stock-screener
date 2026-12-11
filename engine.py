@@ -9,11 +9,13 @@ from decimal import Decimal, ROUND_FLOOR
 BASE = os.path.dirname(os.path.abspath(__file__))
 DAILY = os.path.join(BASE, "data", "daily")
 DISPOSAL_FILE = os.path.join(BASE, "data", "disposal.json")
+ATH_FILE = os.path.join(BASE, "data", "ath_base.json")  # 資料起點之前的歷史最高價（backfill_ath.py 產生）
 TOL = 1e-8
 MACD_MIN = 120
 
-COND_KEYS = ["c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9", "c10", "luPrev", "mS", "mG", "mT", "disp"]
-STRAT_KEYS = [f"s{i}" for i in range(1, 12)]
+COND_KEYS = ["c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9", "c10", "c11", "c12", "luPrev", "mS", "mG", "mT", "disp"]
+STRAT_KEYS = [f"s{i}" for i in range(1, 15)]
+TOP_LU20 = 50  # s14：近 20 日收盤漲停次數前 N 名
 ALL_KEYS = COND_KEYS + STRAT_KEYS
 ENC = {True: "1", False: "0", None: "?"}
 DEC = {"1": True, "0": False, "?": None}
@@ -133,6 +135,11 @@ class Engine:
         for r in self.disp_db["records"]:
             if r.get("start") and r.get("end") and r.get("pub"):
                 self.disp_by_code.setdefault(r["code"], []).append(r)
+        # 上市以來歷史最高價基準（資料起點之前）
+        self.ath_base = {}
+        if os.path.exists(ATH_FILE):
+            with open(ATH_FILE, encoding="utf-8") as fh:
+                self.ath_base = json.load(fh).get("stocks", {})
         self._prep()
 
     # ------------------------------------------------------------
@@ -184,7 +191,13 @@ class Engine:
                     if ym not in mopen:
                         mopen[ym] = (i, b[2])
                     mclose[ym] = (i, b[5])
-            self.pre[code] = dict(closes=closes, cidx=cidx, pos=pos, upto=upto, dif=dif, dea=dea, hist=hist,
+            # 截至各日（含）之累計最高價
+            hmax, m = [None] * N, None
+            for i, b in enumerate(bars):
+                if b and b[3] is not None and (m is None or b[3] > m):
+                    m = b[3]
+                hmax[i] = m
+            self.pre[code] = dict(hmax=hmax, closes=closes, cidx=cidx, pos=pos, upto=upto, dif=dif, dea=dea, hist=hist,
                                   lim=lim, limit_px=limit_px, mopen=mopen, mclose=mclose)
         self.first_day = first
         # 預先計算每檔每日的條件字串，供「前次符合日」使用
@@ -272,10 +285,11 @@ class Engine:
         c1 = gt(h, hp)
         c2 = gt(v, vp)
         # 近 20 個交易日曾收盤漲停
-        lu20d = None
+        lu20d, lu20n = None, None
         if i >= 19:
             win = [P["lim"][j] if bars[j] else None for j in range(i - 19, i + 1)]
             hits = [j for j, x in zip(range(i - 19, i + 1), win) if x is True]
+            lu20n = len(hits) if not any(x is None for x in win) or hits else None
             if hits:
                 c3, lu20d = True, self.days[hits[-1]]
             elif any(x is None for x in win):
@@ -317,6 +331,20 @@ class Engine:
             c9 = False
         else:
             c9 = gt(c, cmO)
+        # 成交量放大一倍以上：今日量 ≥ 前一交易日 2 倍（大於等於）
+        c11 = None if (v is None or not vp) else v >= vp * 2
+        # 創上市以來歷史新高：今日最高價 > 資料起點前的歷史最高價 與 前日以前所有已記錄最高價
+        prior = P["hmax"][i - 1] if i > 0 else None
+        base = self.ath_base.get(code)
+        base_h = base["h"] if base else None
+        athp = max([x for x in (base_h, prior) if x is not None], default=None)
+        if h is None:
+            c12 = None
+        elif base is None and self.bars[code][0] is not None:
+            c12 = None  # 資料起點即已上市卻無歷史基準 → 未判定
+        else:
+            ref_h = max([x for x in (base_h, prior) if x is not None], default=None)
+            c12 = None if ref_h is None else h > ref_h
         c10 = AND(gt(l, lp_), None if (v is None or vp is None) else v < vp)
         lu_prev = P["lim"][i - 1] if (i > 0 and bp) else None
         # MACD
@@ -332,12 +360,12 @@ class Engine:
             mG = histp > TOL and hist > TOL and hist > histp
             mT = histp <= TOL and hist > TOL
         disp, dinfo = self._disposal(code, i, traded and v is not None and v > 0)
-        f = dict(c1=c1, c2=c2, c3=c3, c4=c4, c5=c5, c6=c6, c7=c7, c8=c8, c9=c9, c10=c10,
+        f = dict(c1=c1, c2=c2, c3=c3, c4=c4, c5=c5, c6=c6, c7=c7, c8=c8, c9=c9, c10=c10, c11=c11, c12=c12,
                  luPrev=lu_prev, mS=mS, mG=mG, mT=mT, disp=disp)
         f.update(s1=AND(c1, c2), s2=AND(c3, c7), s3=AND(lu_prev, c4), s4=AND(c5, c6), s5=c10, s6=c8,
-                 s7=disp, s8=c9, s9=mS, s10=mG, s11=mT)
+                 s7=disp, s8=c9, s9=mS, s10=mG, s11=mT, s12=c11, s13=c12, s14=None)
         return dict(code=code, name=name, mkt=mkt, o=o, h=h, l=l, c=c, v=v, ref=ref, chg=chg_pct,
-                    hp=hp, lp=lp_, vp=vp, ma5=ma5, ma5p=ma5p, vinc=vinc, lu20d=lu20d,
+                    hp=hp, lp=lp_, vp=vp, lu20n=lu20n, athp=athp, ma5=ma5, ma5p=ma5p, vinc=vinc, lu20d=lu20d,
                     limit=P["limit_px"][i], F=F, Fp=Fp, Fsrc=Fsrc, pmO=pmO, pmC=pmC, cmO=cmO,
                     dif=dif, dea=dea, hist=hist, histp=histp, mn=mn, disp=dinfo, f=f)
 
@@ -365,6 +393,15 @@ class Engine:
                 if isinstance(vv, float) and (math.isnan(vv) or math.isinf(vv)):
                     r[kk] = None
             rows.append(r)
+        # s14 近 20 日收盤漲停次數前 N 名：次數多者在前，同次數以收盤價高者在前
+        cand = sorted((r for r in rows if r.get("lu20n") and r["c"] is not None),
+                      key=lambda r: (-r["lu20n"], -r["c"], r["code"]))
+        top = {r["code"] for r in cand[:TOP_LU20]}
+        for r in rows:
+            if r.get("lu20n") is None:
+                r["f"]["s14"] = None
+            else:
+                r["f"]["s14"] = r["code"] in top
         cov = self.disp_db.get("covered", {})
         picks, alerts, market, comment = self._picks(rows, date)
         return {

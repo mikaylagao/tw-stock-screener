@@ -61,7 +61,7 @@ h1{font-size:27px;line-height:1.3;margin:0;font-weight:700}
 .scard.on{background:var(--accent-dark);border-color:var(--accent-dark);color:#fff;font-weight:600}
 .scard.on .badge{background:rgba(255,255,255,.2);color:#fff}
 .scard.center{justify-content:center}
-.scard.star{border-color:var(--accent);color:var(--accent-dark);font-weight:600}
+.scard.star{grid-column:1/-1;border-color:var(--accent);color:var(--accent-dark);font-weight:600}
 @media (prefers-color-scheme:dark){.scard .badge{color:#ffd3e3}.scard.star{color:var(--accent)}}
 .scard.star.on{color:#fff}
 
@@ -228,7 +228,7 @@ dialog ol{padding-left:20px;margin:6px 0 14px;line-height:1.8}
       <div class="f c2 half"><label for="mkt">市場</label><select id="mkt"><option value="">全部市場</option><option>上市</option><option>上櫃</option></select></div>
       <div class="f c3 half"><label for="minClose">最低收盤價（元）</label><input id="minClose" type="number" value="200" min="0" step="1" inputmode="decimal"></div>
       <div class="f c3 half"><label for="minVinc">最低量增幅（%）</label><input id="minVinc" type="number" placeholder="不限" inputmode="decimal"></div>
-      <div class="f c3 full"><label for="sort">排序</label>
+      <div class="f c3 full" hidden><label for="sort">排序</label>
         <select id="sort">
           <option value="cDesc">收盤價：高到低</option><option value="cAsc">收盤價：低到高</option>
           <option value="chg">今日漲跌幅：高到低</option><option value="vinc">量增幅：高到低</option>
@@ -262,17 +262,20 @@ dialog ol{padding-left:20px;margin:6px 0 14px;line-height:1.8}
 const $ = s => document.querySelector(s);
 const STRATS = [
   {k:"picks", n:"★ 今日選股觀察", d:"以價格強弱為核心：追收盤漲停、創新高、突破前高與整數關卡、連漲、逆勢不跌的強勢股，並列出強勢股轉弱的出場警示。", cols:[]},
-  {k:"s1", n:"突破增量", d:"今日最高價高於前一交易日最高價，且今日成交量大於前一交易日。", cols:[]},
   {k:"s2", n:"20日漲停破五日", d:"最近 20 個交易日至少一天收盤漲停，且今日收盤價低於五日線（不要求今天才剛跌破）。", cols:["lu20d","limit"]},
-  {k:"s3", n:"漲停收十字", d:"前一交易日收盤漲停，且今日開盤價＝收盤價（嚴格相等）。", cols:["luPrev"]},
-  {k:"s4", n:"五日線上揚・量縮一半", d:"今日五日線高於昨日五日線，且今日成交量 ≤ 昨日的一半。", cols:[]},
   {k:"s5", n:"低點墊高・量縮", d:"今日最低價高於前一交易日最低價，且今日成交量小於前一交易日（相等不列入）。", cols:["l","lp"]},
+  {k:"s1", n:"突破增量", d:"今日最高價高於前一交易日最高價，且今日成交量大於前一交易日。", cols:[]},
+  {k:"s4", n:"五日線上揚・量縮一半", d:"今日五日線高於昨日五日線，且今日成交量 ≤ 昨日的一半。", cols:[]},
+  {k:"s3", n:"漲停收十字", d:"前一交易日收盤漲停，且今日開盤價＝收盤價（嚴格相等）。", cols:["luPrev"]},
   {k:"s6", n:"投信連兩日買超", d:"投信今日與前一交易日各自買超（不是只看兩日合計）。", cols:["F","Fp","F2"]},
+  {k:"s12", n:"成交量放大一倍以上", d:"今日成交量大於或等於前一交易日的 2 倍（≥ 2 倍）。", cols:[]},
   {k:"s7", n:"下一交易日出關", d:"官方處置公告最後適用日為今日，預計下一交易日解除；已排除截至今日已公告的再次處置與延長，當日無成交者列為待核對。", cols:["dispP","dispK"]},
+  {k:"s13", n:"創上市以來歷史新高", d:"今日最高價高於該股上市以來（含資料起點前）所有交易日的最高價（未還原價格）。歷史基準來自 data/ath_base.json；尚無基準的個股列為未判定。", cols:["h","athp"]},
+  {k:"s14", n:"近20日漲停次數前50名", d:"近 20 個交易日（含今日）收盤漲停天數最多的前 50 檔；同次數者收盤價高的排前面。", cols:["lu20n","lu20d"]},
   {k:"s8", n:"月K由綠轉紅", d:"上月收盤低於上月開盤，且今日收盤價高於當月開盤價（該股當月首次成交日開盤價）。", cols:["pmO","pmC","cmO"]},
+  {k:"s11", n:"日MACD由綠翻紅", d:"昨日柱體 ≤ 0 且今日柱體 > 0（零軸容差 1e-8）。", cols:["dif","dea","histp","hist","mn"]},
   {k:"s9", n:"日MACD綠柱縮短", d:"昨日、今日 MACD 柱體皆為負，且今日柱體大於昨日（負值往零靠近）。", cols:["dif","dea","histp","hist","mn"]},
   {k:"s10", n:"日MACD紅柱增長", d:"昨日、今日 MACD 柱體皆為正，且今日柱體大於昨日。", cols:["dif","dea","histp","hist","mn"]},
-  {k:"s11", n:"日MACD由綠翻紅", d:"昨日柱體 ≤ 0 且今日柱體 > 0（零軸容差 1e-8）。", cols:["dif","dea","histp","hist","mn"]},
   {k:"custom", n:"自訂條件", d:"勾選的條件全部同時成立（AND）。全部未勾選且 MACD 不限時，只套用共同篩選條件。", cols:[]},
 ];
 const CONDS = [
@@ -286,6 +289,8 @@ const CONDS = [
   {k:"c8", n:"投信最近兩日各自買超", cols:["F","Fp","F2"]},
   {k:"c9", n:"上月綠 K、當月截至資料日紅 K", cols:["pmO","pmC","cmO"]},
   {k:"c10", n:"低點高於前日且成交量減少", cols:["l","lp"]},
+  {k:"c11", n:"今日成交量 ≥ 前日 2 倍", cols:[]},
+  {k:"c12", n:"創上市以來歷史新高", cols:["h","athp"]},
 ];
 const MACD_COLS = ["dif","dea","histp","hist","mn"];
 
@@ -313,6 +318,7 @@ const COLDEF = {
   last:{h:"前次符合日",v:r=>fmtD(lastHit(r))},
   l:{h:"今日最低",v:r=>nf(r.l)}, lp:{h:"前日最低",v:r=>nf(r.lp)},
   lu20d:{h:"最近收盤漲停日",v:r=>fmtD(r.lu20d)}, limit:{h:"今日漲停價",v:r=>nf(r.limit)},
+  lu20n:{h:"近20日漲停次數",v:r=>r.lu20n??"—"}, athp:{h:"前歷史最高",v:r=>nf(r.athp)},
   luPrev:{h:"前日收盤漲停",v:r=>tri(r.f.luPrev)},
   F:{h:"投信今日（張）",v:r=>lots(r.F)+pendTag(r),c:r=>cls(r.F),x:r=>r.F==null?"":Math.round(r.F/1000)},
   Fp:{h:"投信前日（張）",v:r=>lots(r.Fp)+pendTag(r),c:r=>cls(r.Fp),x:r=>r.Fp==null?"":Math.round(r.Fp/1000)},
@@ -620,6 +626,7 @@ function fillCombos(sel){
 }
 function selectStrat(k, noScroll){
   cur = k;
+  $("#sort").value = "cDesc";  // 所有策略的排序一律以收盤價（股價）由高到低
   document.querySelectorAll(".scard").forEach(t=>t.classList.toggle("on", t.dataset.k===k));
   $("#customPanel").classList.toggle("on", k==="custom");
   document.body.classList.toggle("picksMode", k==="picks");
