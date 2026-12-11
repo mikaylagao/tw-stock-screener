@@ -3,8 +3,8 @@ name: 每日更新與部署
 on:
   schedule:
     # 台灣時間（UTC+8）週一至週五
-    # 13:35、14:05：收盤後暫行版（官方未公布時用即時行情快照）
-    - cron: "35 5 * * 1-5"
+    # 13:31、14:05：收盤後即時行情暫行版（官方未公布時用即時行情快照），目標 13:40 前發布
+    - cron: "31 5 * * 1-5"
     - cron: "5 6 * * 1-5"
     # 15:30：以官方收盤資料校正；16:40、18:40、21:10：補齊投信與處置公告
     - cron: "30 7 * * 1-5"
@@ -18,7 +18,7 @@ on:
         required: false
         default: ""
       provisional:
-        description: "執行暫行版（13:30 即時行情）"
+        description: "執行收盤後即時行情暫行版"
         type: boolean
         default: false
   push:
@@ -51,7 +51,7 @@ jobs:
           TZ: Asia/Taipei
           PYTHONIOENCODING: utf-8
           REFETCH: ${{ github.event.inputs.refetch }}
-          PROVISIONAL: ${{ github.event.schedule == '35 5 * * 1-5' || github.event.schedule == '5 6 * * 1-5' || github.event.inputs.provisional == 'true' }}
+          PROVISIONAL: ${{ github.event.schedule == '31 5 * * 1-5' || github.event.schedule == '5 6 * * 1-5' || github.event.inputs.provisional == 'true' }}
         run: |
           if [ "$PROVISIONAL" = "true" ]; then python fetch.py --provisional; exit 0; fi
           if [ -n "$REFETCH" ]; then python fetch.py --refetch "$REFETCH"; fi

@@ -239,7 +239,7 @@ def fetch_day(d, force=False):
     if cur and (cur.get("holiday") or all(_official_ok(cur.get(k, {})) for k, _ in PARTS)):
         return cur
     cur = cur or {"date": d}
-    # 先抓上市行情判斷是否休市；暫行資料（13:30 即時快照）會在官方資料公布後被取代
+    # 先抓上市行情判斷是否休市；暫行資料（收盤後即時行情快照）會在官方資料公布後被取代
     for key, fn in PARTS:
         old = cur.get(key, {})
         if _official_ok(old):
@@ -264,7 +264,9 @@ def fetch_day(d, force=False):
     return cur
 
 
-# ---------------- 13:30 收盤後暫行版（證交所基本市況報導即時行情）----------------
+# ---------------- 收盤後即時行情暫行版，15:30以官方資料校正（證交所基本市況報導即時行情）----------------
+OFFICIAL_EARLIEST = "1350"   # 官方收盤行情最早約 14:00 公布；此前不浪費時間嘗試
+PROV_DISPOSAL_DAYS = 10      # 暫行版只補最近 10 天處置公告（單一區段，2 次請求）；完整 45 天由官方版更新
 
 def _latest_official_codes():
     """取最近一個官方交易日的代號清單，作為即時行情查詢名單。"""
@@ -315,8 +317,12 @@ def run_provisional():
     if dt.date.today().weekday() >= 5:
         log("週末，不抓暫行版"); return
     codes = _latest_official_codes()
-    log(f"== 暫行版 {d}：先嘗試官方收盤行情")
-    cur = fetch_day(d) or load_day(d) or {"date": d}
+    if dt.datetime.now().strftime("%H%M") >= OFFICIAL_EARLIEST:
+        log(f"== 暫行版 {d}：先嘗試官方收盤行情")
+        cur = fetch_day(d) or load_day(d) or {"date": d}
+    else:
+        log(f"== 暫行版 {d}：官方收盤行情尚未公布，直接抓即時行情")
+        cur = load_day(d) or {"date": d}
     if cur.get("holiday"):
         log("休市"); return
     changed = False
@@ -333,7 +339,7 @@ def run_provisional():
         cur["fetchedAt"] = dt.datetime.now().isoformat(timespec="seconds")
         with open(day_path(d), "w", encoding="utf-8") as fh:
             json.dump(cur, fh, ensure_ascii=False, separators=(",", ":"))
-    update_disposal((dt.date.today() - dt.timedelta(days=45)).strftime("%Y%m%d"), d)
+    update_disposal((dt.date.today() - dt.timedelta(days=PROV_DISPOSAL_DAYS)).strftime("%Y%m%d"), d)
 
 
 def run(start=None, end=None, refetch=None, progress=None):
@@ -371,7 +377,7 @@ if __name__ == "__main__":
     ap.add_argument("--from", dest="start")
     ap.add_argument("--to", dest="end")
     ap.add_argument("--refetch")
-    ap.add_argument("--provisional", action="store_true", help="13:30 收盤後暫行版")
+    ap.add_argument("--provisional", action="store_true", help="收盤後即時行情暫行版（15:30以官方資料校正）")
     a = ap.parse_args()
     if a.provisional:
         run_provisional()

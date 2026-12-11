@@ -299,6 +299,9 @@ const cls = x => x==null ? "" : x>0 ? "up" : x<0 ? "dn" : "";
 const tri = v => v===true ? "是" : v===false ? "否" : "未判定";
 const esc = s => String(s).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
+const PROV_LABEL = "收盤後即時行情暫行版，15:30以官方資料校正";
+const pendTag = r => r.Fsrc ? "（待更新）" : "";
+
 const COLDEF = {
   name:{h:"股票",l:1,v:r=>r.name}, code:{h:"代號",l:1,v:r=>r.code}, mkt:{h:"市場",l:1,v:r=>r.mkt},
   c:{h:"收盤價",v:r=>nf(r.c)}, chg:{h:"今日漲跌幅",v:r=>pct(r.chg),c:r=>cls(r.chg),x:r=>r.chg?.toFixed(2)},
@@ -311,9 +314,9 @@ const COLDEF = {
   l:{h:"今日最低",v:r=>nf(r.l)}, lp:{h:"前日最低",v:r=>nf(r.lp)},
   lu20d:{h:"最近收盤漲停日",v:r=>fmtD(r.lu20d)}, limit:{h:"今日漲停價",v:r=>nf(r.limit)},
   luPrev:{h:"前日收盤漲停",v:r=>tri(r.f.luPrev)},
-  F:{h:"投信今日（張）",v:r=>lots(r.F),c:r=>cls(r.F),x:r=>r.F==null?"":Math.round(r.F/1000)},
-  Fp:{h:"投信前日（張）",v:r=>lots(r.Fp),c:r=>cls(r.Fp),x:r=>r.Fp==null?"":Math.round(r.Fp/1000)},
-  F2:{h:"投信兩日合計（張）",v:r=>r.F==null||r.Fp==null?"—":lots(r.F+r.Fp),c:r=>cls((r.F??0)+(r.Fp??0))},
+  F:{h:"投信今日（張）",v:r=>lots(r.F)+pendTag(r),c:r=>cls(r.F),x:r=>r.F==null?"":Math.round(r.F/1000)},
+  Fp:{h:"投信前日（張）",v:r=>lots(r.Fp)+pendTag(r),c:r=>cls(r.Fp),x:r=>r.Fp==null?"":Math.round(r.Fp/1000)},
+  F2:{h:"投信兩日合計（張）",v:r=>r.F==null||r.Fp==null?"—":lots(r.F+r.Fp)+pendTag(r),c:r=>cls((r.F??0)+(r.Fp??0))},
   dispP:{h:"處置期間",l:1,v:r=>r.disp?`${fmtD(r.disp.start)}～${fmtD(r.disp.end)}`:"—"},
   dispK:{h:"處置措施",l:1,v:r=>r.disp?.kind||"—"},
   pmO:{h:"上月開盤",v:r=>nf(r.pmO)}, pmC:{h:"上月收盤",v:r=>nf(r.pmC)}, cmO:{h:"當月開盤",v:r=>nf(r.cmO)},
@@ -461,7 +464,7 @@ function renderPicks(){
   const P = DATA.picks || [], A = DATA.alerts || [], M = DATA.market || {}, st = DATA.status || {};
   const toneCls = M.tone==="強" ? "up" : M.tone==="弱" ? "dn" : "";
   const head = `<section class="card">
-    <h3 class="sec">今日盤勢 <span class="sub2">${fmtD(DATA.date)}・${st.provisional?`暫行版（行情時間 ${esc(st.asOf||"")}）`:"官方收盤資料"}</span></h3>
+    <h3 class="sec">今日盤勢 <span class="sub2">${fmtD(DATA.date)}・${st.provisional?`${PROV_LABEL}（行情時間 ${esc(st.asOf||"")}）`:"官方收盤資料"}</span></h3>
     <div class="mk"><span>市場 <b class="${toneCls}">偏${esc(M.tone||"—")}</b></span><span>上漲 <b class="up">${M.up??"—"}</b></span><span>下跌 <b class="dn">${M.down??"—"}</b></span>
       <span>創新高 <b class="up">${M.newHigh??"—"}</b></span><span>創新低 <b class="dn">${M.newLow??"—"}</b></span><span>漲停 <b class="up">${M.limitUp??"—"}</b></span><span>跌停 <b class="dn">${M.limitDown??"—"}</b></span></div>
     <div class="comment">${(DATA.comment||[]).map(esc).join("")}</div>
@@ -524,13 +527,14 @@ function statusBar(){
   const dispOk = (dc["上市"]||"") >= DATA.date && (dc["上櫃"]||"") >= DATA.date;
   const sep = '<span class="sep">｜</span>';
   $("#statusPill").innerHTML = [
-    `資料日期 <b>${fmtD(DATA.date)}</b>${s.provisional?`（<b class="pend">暫行版 ${esc(s.asOf||"")}</b>）`:"（官方收盤）"}，比較 ${fmtD(DATA.prevDate)}`,
-    `上市 ${ic(s.twse)} 上櫃 ${ic(s.tpex)} 投信 ${ic(s.inst_twse && s.inst_tpex)} 處置公告 ${dispOk?'<b class="ok">✓</b>':'<b class="pend">待核對</b>'}`,
+    `資料日期 <b>${fmtD(DATA.date)}</b>${s.provisional?`（<b class="pend">${PROV_LABEL}</b>，行情時間 ${esc(s.asOf||"")}）`:"（官方收盤）"}，比較 ${fmtD(DATA.prevDate)}`,
+    `上市 ${ic(s.twse)} 上櫃 ${ic(s.tpex)} 投信 ${s.instPending?`<b class="pend">待更新</b>（採 ${fmtD(s.instPending[0])}、${fmtD(s.instPending[1])} 正式報表）`:ic(s.inst_twse && s.inst_tpex)} 處置公告 ${dispOk?'<b class="ok">✓</b>':'<b class="pend">待核對</b>'}`,
     `MACD 歷史起點 ${fmtD(DATA.historyStart)}（${DATA.historyCount} 個交易日）`,
     `來源：臺灣證券交易所、證券櫃檯買賣中心`,
   ].join(sep);
   const warns = [];
-  if (s.provisional) warns.push(`暫行版：本日行情為 13:30 收盤後擷取的即時行情快照（資料時間 ${esc(s.asOf||"")}），可能未含最後收盤集合競價，非官方收盤價；約 15:30 後會以官方資料自動校正。投信資料尚未公布，相關條件為未判定。`);
+  if (s.provisional) warns.push(`${PROV_LABEL}（行情時間 ${esc(s.asOf||"")}）。`
+    + (s.instPending ? `投信今日報表尚未公布，暫以 ${fmtD(s.instPending[0])}、${fmtD(s.instPending[1])} 正式投信報表計算，待更新。` : ""));
   if (!s.twse || !s.tpex) warns.push(`本日${!s.twse?"上市":""}${!s.twse&&!s.tpex?"、":""}${!s.tpex?"上櫃":""}行情待補，結果僅涵蓋已載入市場，不代表另一市場無符合個股。`);
   if (!s.provisional && (!(s.inst_twse && s.inst_tpex) || (DATA.prevStatus && (!ps.inst_twse || !ps.inst_tpex)))) warns.push("投信資料（今日或前一交易日）有缺，投信相關條件於缺漏市場顯示為未判定。");
   if (!dispOk) warns.push("處置公告尚未涵蓋至本日，「下一交易日出關」結果待核對。");
@@ -554,7 +558,7 @@ async function loadDates(keep){
   }).join("");
   if (keep && prev && j.dates.some(d=>d.date===prev)) sel.value = prev;
   if (STATIC) GEN = j.generatedAt || "";
-  if (STATIC){ $("#jobMsg").textContent = j.generatedAt ? `資料更新於 ${j.generatedAt}；交易日 13:35 暫行版、15:30 官方校正，之後自動補齊投信與處置。` : ""; return j.dates.length; }
+  if (STATIC){ $("#jobMsg").textContent = j.generatedAt ? `資料更新於 ${j.generatedAt}；交易日 13:31 起發布收盤後即時行情暫行版、15:30 以官方資料校正，之後自動補齊投信與處置。` : ""; return j.dates.length; }
   $("#btnUpdate").textContent = "更新資料";
   showJob(j.job);
   if (j.job?.running) setTimeout(pollJob, 1500);
