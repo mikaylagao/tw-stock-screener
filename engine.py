@@ -118,6 +118,12 @@ class Engine:
                     for code, f in part["rows"].items():
                         self.inst.setdefault(code, {})[i] = f
         self.inst_ok = [(self.status[dd]["inst_twse"], self.status[dd]["inst_tpex"]) for dd in self.days]
+        # 暫行版當日投信尚未公布 → 改用前一、前二交易日的正式投信報表，標示「待更新」
+        for i, dd in enumerate(self.days):
+            st = self.status[dd]
+            st["instPending"] = None
+            if st["provisional"] and not (st["inst_twse"] and st["inst_tpex"]) and i >= 2:
+                st["instPending"] = [self.days[i - 1], self.days[i - 2]]
         # 處置
         self.disp_db = {"records": [], "covered": {}}
         if os.path.exists(DISPOSAL_FILE):
@@ -201,7 +207,15 @@ class Engine:
         ok = self.inst_ok[i][0 if mkt == "上市" else 1]
         if not ok:
             return None
-        return self.inst.get(code, {}).get(i, 0.0)  # 當日資料存在但未列出 → 投信無交易，視為 0
+        return self.inst.get(code, {}).get(i)  # 報表有出但個股未列出 → 缺值 None，不補 0
+
+    def _inst_fallback(self, i, mkt):
+        """暫行版且該市場當日投信未公布 → 回傳 (前一, 前二) 交易日索引；否則 None。"""
+        if i < 2 or not self.status[self.days[i]]["provisional"]:
+            return None
+        if self.inst_ok[i][0 if mkt == "上市" else 1]:
+            return None
+        return (i - 1, i - 2)
 
     def _prev_month_covered(self, ym_prev):
         """資料起點是否涵蓋上個月第一個交易日。"""
@@ -274,8 +288,17 @@ class Engine:
         c5 = gt(ma5, ma5p)
         c6 = None if (v is None or vp is None) else v <= vp * 0.5
         c7 = None if (c is None or ma5 is None) else c < ma5
-        F = self._F(code, i, mkt)
-        Fp = self._F(code, i - 1, bp[0]) if (i > 0 and bp) else None
+        fb = self._inst_fallback(i, mkt)
+        Fsrc = None
+        if fb:
+            # 暫行版：投信改用前一、前二日正式報表（待更新），15:30 後官方資料校正
+            j1, j2 = fb
+            F = self._F(code, j1, bars[j1][0] if bars[j1] else mkt)
+            Fp = self._F(code, j2, bars[j2][0] if bars[j2] else mkt)
+            Fsrc = [self.days[j1], self.days[j2]]
+        else:
+            F = self._F(code, i, mkt)
+            Fp = self._F(code, i - 1, bp[0]) if (i > 0 and bp) else None
         c8 = AND(None if F is None else F > 0, None if Fp is None else Fp > 0)
         # 月 K
         ym = self.days[i][:6]
@@ -315,7 +338,7 @@ class Engine:
                  s7=disp, s8=c9, s9=mS, s10=mG, s11=mT)
         return dict(code=code, name=name, mkt=mkt, o=o, h=h, l=l, c=c, v=v, ref=ref, chg=chg_pct,
                     hp=hp, lp=lp_, vp=vp, ma5=ma5, ma5p=ma5p, vinc=vinc, lu20d=lu20d,
-                    limit=P["limit_px"][i], F=F, Fp=Fp, pmO=pmO, pmC=pmC, cmO=cmO,
+                    limit=P["limit_px"][i], F=F, Fp=Fp, Fsrc=Fsrc, pmO=pmO, pmC=pmC, cmO=cmO,
                     dif=dif, dea=dea, hist=hist, histp=histp, mn=mn, disp=dinfo, f=f)
 
     # ------------------------------------------------------------
