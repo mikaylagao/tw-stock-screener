@@ -599,7 +599,7 @@ function buildUI(){
   ["mkt","addTrust","sort","macdSel"].forEach(id=>$("#"+id).addEventListener("change", run));
   CONDS.forEach(c=>$("#cb_"+c.k).addEventListener("change", run));
   $("#date").onchange = loadScreen;
-  $("#btnReset").onclick = ()=>{ $("#q").value=""; $("#mkt").value=""; $("#minClose").value=100; $("#minVinc").value=""; $("#addTrust").checked=false; $("#sort").value="cDesc"; run(); };
+  $("#btnReset").onclick = ()=>{ $("#q").value=""; $("#mkt").value=""; $("#minClose").value=100; $("#minVinc").value=""; $("#addTrust").checked=false; $("#sort").value=defaultSort(cur); run(); };
   $("#btnExport").onclick = exportCsv;
   $("#btnUpdate").onclick = async ()=>{ if (STATIC) return location.reload(); await fetch("api/update",{method:"POST"}); pollJob(); };
   $("#btnA2HS").onclick = async ()=>{
@@ -624,9 +624,10 @@ function fillCombos(sel){
   $("#comboSel").innerHTML = `<option value="">—</option>`+Object.keys(combos).map(n=>`<option>${esc(n)}</option>`).join("");
   $("#comboSel").value = sel;
 }
+const defaultSort = k => k==="s14" ? "lu20n" : "cDesc";
 function selectStrat(k, noScroll){
   cur = k;
-  $("#sort").value = "cDesc";  // 所有策略的排序一律以收盤價（股價）由高到低
+  $("#sort").value = defaultSort(k);  // 預設收盤價由高到低；近20日漲停前50名依漲停次數多到少（同次數依收盤價）
   document.querySelectorAll(".scard").forEach(t=>t.classList.toggle("on", t.dataset.k===k));
   $("#customPanel").classList.toggle("on", k==="custom");
   document.body.classList.toggle("picksMode", k==="picks");
