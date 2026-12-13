@@ -226,17 +226,16 @@ dialog ol{padding-left:20px;margin:6px 0 14px;line-height:1.8}
       <div class="f c3"><label for="date">資料日期</label><select id="date"></select></div>
       <div class="f c4"><label for="q">股票搜尋</label><input id="q" placeholder="輸入代號或名稱" inputmode="search"></div>
       <div class="f c2 half"><label for="mkt">市場</label><select id="mkt"><option value="">全部市場</option><option>上市</option><option>上櫃</option></select></div>
-      <div class="f c3 half"><label for="minClose">最低收盤價（元）</label><input id="minClose" type="number" value="200" min="0" step="1" inputmode="decimal"></div>
+      <div class="f c3 half"><label for="minClose">最低收盤價（元）</label><input id="minClose" type="number" value="100" min="0" step="1" inputmode="decimal"></div>
       <div class="f c3 half"><label for="minVinc">最低量增幅（%）</label><input id="minVinc" type="number" placeholder="不限" inputmode="decimal"></div>
-      <div class="f c3 full" hidden><label for="sort">排序</label>
+      <div class="f c3 full"><label for="sort">排序</label>
         <select id="sort">
           <option value="cDesc">收盤價：高到低</option><option value="cAsc">收盤價：低到高</option>
           <option value="chg">今日漲跌幅：高到低</option><option value="vinc">量增幅：高到低</option>
-          <option value="vol">成交量：高到低</option><option value="trust">投信兩日買超：高到低</option>
+          <option value="vol">成交量：高到低</option><option value="lu20n">近20日漲停次數：多到少</option><option value="trust">投信兩日買超：高到低</option>
           <option value="code">股票代號</option>
         </select></div>
       <label class="chk f c3 half"><input type="checkbox" id="addTrust">另加投信連兩日買超</label>
-      <label class="chk f c3 half"><input type="checkbox" id="showUnd">列出未判定</label>
       <div class="btns f c3 full" style="flex-direction:row"><button id="btnReset">重設篩選</button><button id="btnExport" class="primary">匯出目前名單</button></div>
     </div>
   </section>
@@ -270,8 +269,8 @@ const STRATS = [
   {k:"s6", n:"投信連兩日買超", d:"投信今日與前一交易日各自買超（不是只看兩日合計）。", cols:["F","Fp","F2"]},
   {k:"s12", n:"成交量放大一倍以上", d:"今日成交量大於或等於前一交易日的 2 倍（≥ 2 倍）。", cols:[]},
   {k:"s7", n:"下一交易日出關", d:"官方處置公告最後適用日為今日，預計下一交易日解除；已排除截至今日已公告的再次處置與延長，當日無成交者列為待核對。", cols:["dispP","dispK"]},
-  {k:"s13", n:"創上市以來歷史新高", d:"今日最高價高於該股上市以來（含資料起點前）所有交易日的最高價（未還原價格）。歷史基準來自 data/ath_base.json；尚無基準的個股列為未判定。", cols:["h","athp"]},
-  {k:"s14", n:"近20日漲停次數前50名", d:"近 20 個交易日（含今日）收盤漲停天數最多的前 50 檔；同次數者收盤價高的排前面。", cols:["lu20n","lu20d"]},
+  {k:"s13", n:"創上市以來歷史新高", d:"今日最高價高於該股上市以來（含資料起點前）所有交易日的最高價（未還原價格）。歷史基準來自 data/ath_base.json；尚無基準的個股不列入。", cols:[]},
+  {k:"s14", n:"近20日漲停次數前50名", d:"先篩收盤價 ≥ 100 元，再取近 20 個交易日（含今日）收盤漲停天數最多的前 50 檔；同次數者收盤價高的排前面。", cols:["lu20n","lu20d"]},
   {k:"s8", n:"月K由綠轉紅", d:"上月收盤低於上月開盤，且今日收盤價高於當月開盤價（該股當月首次成交日開盤價）。", cols:["pmO","pmC","cmO"]},
   {k:"s11", n:"日MACD由綠翻紅", d:"昨日柱體 ≤ 0 且今日柱體 > 0（零軸容差 1e-8）。", cols:["dif","dea","histp","hist","mn"]},
   {k:"s9", n:"日MACD綠柱縮短", d:"昨日、今日 MACD 柱體皆為負，且今日柱體大於昨日（負值往零靠近）。", cols:["dif","dea","histp","hist","mn"]},
@@ -290,7 +289,7 @@ const CONDS = [
   {k:"c9", n:"上月綠 K、當月截至資料日紅 K", cols:["pmO","pmC","cmO"]},
   {k:"c10", n:"低點高於前日且成交量減少", cols:["l","lp"]},
   {k:"c11", n:"今日成交量 ≥ 前日 2 倍", cols:[]},
-  {k:"c12", n:"創上市以來歷史新高", cols:["h","athp"]},
+  {k:"c12", n:"創上市以來歷史新高", cols:[]},
 ];
 const MACD_COLS = ["dif","dea","histp","hist","mn"];
 
@@ -305,6 +304,7 @@ const tri = v => v===true ? "是" : v===false ? "否" : "未判定";
 const esc = s => String(s).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 const PROV_LABEL = "收盤後即時行情暫行版，15:30以官方資料校正";
+const undLabel = () => cur==="s7" ? "待補" : "未判定";
 const pendTag = r => r.Fsrc ? "（待更新）" : "";
 
 const COLDEF = {
@@ -315,10 +315,10 @@ const COLDEF = {
   vol:{h:"今日量（張）",v:r=>lots(r.v),x:r=>r.v==null?"":Math.round(r.v/1000)},
   volp:{h:"前日量（張）",v:r=>lots(r.vp),x:r=>r.vp==null?"":Math.round(r.vp/1000)},
   vinc:{h:"量增幅",v:r=>r.vp===0?"無法計算":pct(r.vinc),c:r=>cls(r.vinc),x:r=>r.vp===0?"無法計算":r.vinc==null?"":r.vinc.toFixed(2)},
-  last:{h:"前次符合日",v:r=>fmtD(lastHit(r))},
+  last:{h:"最近符合日",v:r=>fmtD(lastHit(r))},
   l:{h:"今日最低",v:r=>nf(r.l)}, lp:{h:"前日最低",v:r=>nf(r.lp)},
   lu20d:{h:"最近收盤漲停日",v:r=>fmtD(r.lu20d)}, limit:{h:"今日漲停價",v:r=>nf(r.limit)},
-  lu20n:{h:"近20日漲停次數",v:r=>r.lu20n??"—"}, athp:{h:"前歷史最高",v:r=>nf(r.athp)},
+  lu20n:{h:"近20日漲停次數",v:r=>r.lu20n??"—"}, athp:{h:"上市以來前高",v:r=>nf(r.athp)}, athNew:{h:"創歷史新高",v:r=>tri(r.f.c12)},
   luPrev:{h:"前日收盤漲停",v:r=>tri(r.f.luPrev)},
   F:{h:"投信今日（張）",v:r=>lots(r.F)+pendTag(r),c:r=>cls(r.F),x:r=>r.F==null?"":Math.round(r.F/1000)},
   Fp:{h:"投信前日（張）",v:r=>lots(r.Fp)+pendTag(r),c:r=>cls(r.Fp),x:r=>r.Fp==null?"":Math.round(r.Fp/1000)},
@@ -330,7 +330,7 @@ const COLDEF = {
   histp:{h:"昨日MACD柱",v:r=>nf4(r.histp),c:r=>cls(r.histp)}, hist:{h:"今日MACD柱",v:r=>nf4(r.hist),c:r=>cls(r.hist)},
   mn:{h:"MACD歷史筆數",v:r=>r.mn??"—"},
 };
-const BASE_COLS = ["name","mkt","c","chg","ma5","ma5p","o","h","hp","vol","volp","vinc"];
+const BASE_COLS = ["name","mkt","c","chg","ma5","ma5p","o","h","hp","vol","volp","vinc","athNew","athp"];
 
 // ---------- 狀態 ----------
 let DATA = null, cur = "picks", LIST = [], shown = 0, STATIC = false, deferredPrompt = null, GEN = "";
@@ -411,13 +411,13 @@ function run(){
   if (cur === "picks"){ summaryCard((DATA.picks||[]).length, ""); return renderPicks(); }
   const res = compute(cur, true), trust = $("#addTrust").checked;
   let list = res.yes.map(r=>({...r,_und:false}));
-  if ($("#showUnd").checked) list = list.concat(res.und.map(r=>({...r,_und:true})));
+  if (cur === "s7") list = list.concat(res.und.map(r=>({...r,_und:true})));  // 出關：當日無成交者列「待補」待核對
   sortList(list);
   LIST = list;
   const und = trust ? res.undT : res.undA;
   summaryCard(trust ? res.yesT : res.yesA, trust ? "已另加：投信最近兩日各自買超" : "");
   $("#counts").innerHTML = `符合目前條件：未另加投信 <b>${res.yesA}</b> 檔｜另加投信連兩日買超 <b>${res.yesT}</b> 檔`
-    + (und ? `｜<span class="pend">未判定 ${und} 檔（資料不足，不等於不成立）</span>` : "")
+    + (und ? `｜<span class="pend">${cur==="s7" ? `待補 ${und} 檔（當日無成交，待核對是否順延）` : `未判定 ${und} 檔（資料不足，不等於不成立）`}</span>` : "")
     + `｜通過共同篩選 ${res.base} 檔｜無收盤價 ${res.missing} 檔`;
   render();
 }
@@ -426,14 +426,14 @@ function sortList(list){
   const s = $("#sort").value, N = x => x==null || !isFinite(x) ? -Infinity : x;
   const f = {
     cDesc:(a,b)=>N(b.c)-N(a.c), cAsc:(a,b)=>(a.c??Infinity)-(b.c??Infinity), chg:(a,b)=>N(b.chg)-N(a.chg),
-    vinc:(a,b)=>N(b.vinc)-N(a.vinc), vol:(a,b)=>N(b.v)-N(a.v),
+    vinc:(a,b)=>N(b.vinc)-N(a.vinc), vol:(a,b)=>N(b.v)-N(a.v), lu20n:(a,b)=>N(b.lu20n)-N(a.lu20n)||N(b.c)-N(a.c),
     trust:(a,b)=>N(b.F==null||b.Fp==null?null:b.F+b.Fp)-N(a.F==null||a.Fp==null?null:a.F+a.Fp),
     code:(a,b)=>a.code.localeCompare(b.code),
   }[s];
   list.sort((a,b)=> (a._und?1:0)-(b._und?1:0) || f(a,b));
 }
 
-function emptyMsg(){ return DATA.rows.length ? "目前條件無符合個股（若有未判定，可勾選「列出未判定」查看）" : "此日期無資料"; }
+function emptyMsg(){ return DATA.rows.length ? "目前條件無符合個股" : "此日期無資料"; }
 function render(){ if (mq.matches) renderCards(true); else renderTable(); }
 
 function renderTable(){
@@ -442,7 +442,7 @@ function renderTable(){
   if (!LIST.length){ $("#tbl tbody").innerHTML = `<tr><td colspan="${cols.length}" class="empty">${emptyMsg()}</td></tr>`; return; }
   $("#tbl tbody").innerHTML = LIST.slice(0,3000).map(r=>`<tr class="${r._und?'und':''}">`+cols.map(k=>{
     const d = COLDEF[k];
-    if (k==="name") return `<td class="l name"><b>${esc(r.name)}${r._und?'<span class="tagU">未判定</span>':''}</b><small>${r.code}</small></td>`;
+    if (k==="name") return `<td class="l name"><b>${esc(r.name)}${r._und?'<span class="tagU">${undLabel()}</span>':''}</b><small>${r.code}</small></td>`;
     return `<td class="${d.l?'l':''} ${d.c?d.c(r):''}">${esc(d.v(r))}</td>`;
   }).join("")+"</tr>").join("");
 }
@@ -450,7 +450,7 @@ function renderTable(){
 function item(r){
   const cols = columns().filter(k=>!["name","mkt"].includes(k));
   const kv = k => { const d = COLDEF[k]; const big = k==="c"||k==="chg"; return `<div class="${big?'big':''}"><span>${d.h}</span><b class="${d.c?d.c(r):''}">${esc(d.v(r))}</b></div>`; };
-  return `<article class="item ${r._und?'und':''}"><h3>${esc(r.name)}${r._und?'<span class="tagU">未判定</span>':''}</h3>
+  return `<article class="item ${r._und?'und':''}"><h3>${esc(r.name)}${r._und?'<span class="tagU">${undLabel()}</span>':''}</h3>
     <div class="code">${r.code}・${r.mkt}</div><div class="kv">${cols.map(kv).join("")}</div></article>`;
 }
 function renderCards(reset){
@@ -479,7 +479,7 @@ function renderPicks(){
     <h3 class="sec">選股邏輯與紀律</h3>
     <ul class="rules">
       <li><b>只追強勢股</b>：收盤漲停 +3、收盤創 60 日新高 +3（同時創半年新高再 +1）、連漲 3 日以上 +2、大盤弱勢中逆勢收紅 +2、突破整數關卡 +1、突破昨高且量增 +1；3 分以上入選。只看價格，不用均線、MACD 或籌碼。</li>
-      <li><b>不碰弱勢股</b>：當日下跌、跌停、處置中的不列入；只列收盤價 ≥200 元、成交量 ≥500 張。</li>
+      <li><b>不碰弱勢股</b>：當日下跌、跌停、處置中的不列入；只列收盤價 ≥100 元、成交量 ≥500 張。</li>
       <li><b>出場訊號</b>：漲停次日轉跌、盤中觸及漲停後翻黑、連漲後爆量、創高後跌破前 5 日低點。漲停鎖住不賣；下跌先砍一半，再跌再砍。</li>
       <li><b>資金紀律</b>：小量分散（十多檔、每檔少量），總持股不超過資產三成；不融資、不攤平。創新高家數減少、新低增加時降低持股。</li>
     </ul>
@@ -519,7 +519,7 @@ function exportCsv(){
   const cols = ["name","code",...columns().slice(1)];
   const raw = k => { const d = COLDEF[k]; return d.x ? (r=>d.x(r)) : (r=>{ const v = d.v(r); return v==="—"?"":String(v).replace(/,/g,""); }); };
   const lines = [[...cols.map(k=>COLDEF[k].h), "判定"].map(csvq).join(",")];
-  for (const r of LIST) lines.push([...cols.map(k=>raw(k)(r)), r._und?"未判定":"符合"].map(csvq).join(","));
+  for (const r of LIST) lines.push([...cols.map(k=>raw(k)(r)), r._und?undLabel():"符合"].map(csvq).join(","));
   const sname = cur==="custom" ? ($("#comboSel").value || "自訂條件") : STRATS.find(s=>s.k===cur).n;
   const meta = `# 資料日期 ${fmtD(DATA.date)}${DATA.status?.provisional?"（暫行）":""}，策略 ${sname}，最低收盤價 ${$("#minClose").value}，市場 ${$("#mkt").value||"全部"}，${$("#addTrust").checked?"另加投信連兩日買超":"未另加投信"}`;
   download(`台股篩選_${sname}_${DATA.date}.csv`, meta+"\n"+lines.join("\n"));
@@ -596,10 +596,10 @@ function buildUI(){
   $("#condGrid").innerHTML = CONDS.map((c,i)=>`<label><input type="checkbox" id="cb_${c.k}">${i+1}. ${c.n}</label>`).join("");
   document.querySelectorAll(".scard").forEach(t=>{ t.onclick=()=>selectStrat(t.dataset.k); t.onkeydown=e=>{ if(e.key==="Enter") selectStrat(t.dataset.k); }; });
   ["q","minClose","minVinc"].forEach(id=>$("#"+id).addEventListener("input", run));
-  ["mkt","addTrust","sort","showUnd","macdSel"].forEach(id=>$("#"+id).addEventListener("change", run));
+  ["mkt","addTrust","sort","macdSel"].forEach(id=>$("#"+id).addEventListener("change", run));
   CONDS.forEach(c=>$("#cb_"+c.k).addEventListener("change", run));
   $("#date").onchange = loadScreen;
-  $("#btnReset").onclick = ()=>{ $("#q").value=""; $("#mkt").value=""; $("#minClose").value=200; $("#minVinc").value=""; $("#addTrust").checked=false; $("#sort").value="cDesc"; $("#showUnd").checked=false; run(); };
+  $("#btnReset").onclick = ()=>{ $("#q").value=""; $("#mkt").value=""; $("#minClose").value=100; $("#minVinc").value=""; $("#addTrust").checked=false; $("#sort").value="cDesc"; run(); };
   $("#btnExport").onclick = exportCsv;
   $("#btnUpdate").onclick = async ()=>{ if (STATIC) return location.reload(); await fetch("api/update",{method:"POST"}); pollJob(); };
   $("#btnA2HS").onclick = async ()=>{
@@ -635,7 +635,7 @@ function selectStrat(k, noScroll){
   if (!noScroll && mq.matches) $("#summary").scrollIntoView({behavior:"smooth", block:"start"});
 }
 
-$("#foot").innerHTML = `<p>各策略獨立篩選，不把所有條件疊在一起。共同條件：收盤價 ≥ 最低收盤價（預設 200 元）、預設依收盤價由高到低排序。「今日」指所選資料日期，「前日」指前一交易日（非日曆昨天）。</p>
+$("#foot").innerHTML = `<p>各策略獨立篩選，不把所有條件疊在一起。共同條件：收盤價 ≥ 最低收盤價（預設 100 元）、預設依收盤價由高到低排序。「今日」指所選資料日期，「前日」指前一交易日（非日曆昨天）。</p>
 <p>成交量（張）＝成交股數 ÷ 1,000；投信買超（張）＝投信買賣超股數 ÷ 1,000；量增幅＝（今日量 ÷ 前日量 − 1）× 100，前日量為 0 時標示無法計算；今日漲跌幅依當日參考價計算。收盤漲停：上櫃採櫃買中心公告之次日漲停價，上市以當日參考價 × 1.1 依升降單位捨去。MACD(12,26,9) 以未還原收盤價計算，EMA 以 SMA 初始化，柱體＝2 ×（DIF − 訊號線），不足 120 筆標示未判定。「前次符合日」為所選日期之前最近一次符合同一策略的交易日。資料不足一律列為未判定，不視為不成立。</p>
 <p>資料來源：<a href="https://www.twse.com.tw/" style="color:inherit">臺灣證券交易所</a>、<a href="https://www.tpex.org.tw/" style="color:inherit">證券櫃檯買賣中心</a>。本工具僅供研究參考，非投資建議。</p>`;
 

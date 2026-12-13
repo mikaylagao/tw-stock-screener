@@ -16,6 +16,7 @@ MACD_MIN = 120
 COND_KEYS = ["c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9", "c10", "c11", "c12", "luPrev", "mS", "mG", "mT", "disp"]
 STRAT_KEYS = [f"s{i}" for i in range(1, 15)]
 TOP_LU20 = 50  # s14：近 20 日收盤漲停次數前 N 名
+TOP_LU20_MIN_CLOSE = 100  # s14：先篩收盤價 ≥ 100 元，再取前 N 名
 ALL_KEYS = COND_KEYS + STRAT_KEYS
 ENC = {True: "1", False: "0", None: "?"}
 DEC = {"1": True, "0": False, "?": None}
@@ -383,6 +384,9 @@ class Engine:
             last = {}
             for si, sk in enumerate(STRAT_KEYS):
                 pos = len(COND_KEYS) + si
+                if r["f"][sk] is True:  # 含當天
+                    last[sk] = date
+                    continue
                 for j in range(i - 1, -1, -1):
                     if fs[j] and fs[j][pos] == "1":
                         last[sk] = self.days[j]
@@ -393,8 +397,8 @@ class Engine:
                 if isinstance(vv, float) and (math.isnan(vv) or math.isinf(vv)):
                     r[kk] = None
             rows.append(r)
-        # s14 近 20 日收盤漲停次數前 N 名：次數多者在前，同次數以收盤價高者在前
-        cand = sorted((r for r in rows if r.get("lu20n") and r["c"] is not None),
+        # s14 近 20 日收盤漲停次數前 N 名：先篩收盤價 ≥100 元，再取前 N 名；次數多者在前，同次數以收盤價高者在前
+        cand = sorted((r for r in rows if r.get("lu20n") and r["c"] is not None and r["c"] >= TOP_LU20_MIN_CLOSE),
                       key=lambda r: (-r["lu20n"], -r["c"], r["code"]))
         top = {r["code"] for r in cand[:TOP_LU20]}
         for r in rows:
@@ -421,7 +425,7 @@ class Engine:
         }
 
     # ------------------------------------------------------------
-    PICK_MIN_CLOSE = 200
+    PICK_MIN_CLOSE = 100
     PICK_MIN_LOTS = 500
     PICK_TOP = 12
 
@@ -552,6 +556,9 @@ class Engine:
         picks.sort(key=lambda x: (-x["score"], -x["chg"]))
         alerts.sort(key=lambda x: (-len(x["warn"]), x["chg"]))
         picks, alerts = picks[:self.PICK_TOP], alerts[:self.ALERT_TOP]
+        # 入選名單決定後，畫面一律依收盤價由高到低排序
+        picks.sort(key=lambda x: (-x["c"], x["code"]))
+        alerts.sort(key=lambda x: (-x["c"], x["code"]))
         # ---- 盤勢評語 ----
         tone = {"弱": "賣壓明顯、市場偏弱", "強": "買盤積極、市場偏強", "中性": "多空互見"}[market["tone"]]
         cm = [f"今日上漲 {up} 家、下跌 {down} 家，{tone}。收盤創 60 日新高 {nh} 檔、創新低 {nl} 檔；漲停 {lu} 檔、跌停 {ld} 檔。"]
@@ -568,7 +575,7 @@ class Engine:
         if picks:
             cm.append("今日價格表現最強：" + "、".join(f"{p['name']}（{p['why'][0]}）" for p in picks[:3]) + "。")
         else:
-            cm.append("今日收盤價 ≥200 元的個股中，沒有符合強勢條件者，宜觀望。")
+            cm.append("今日收盤價 ≥100 元的個股中，沒有符合強勢條件者，宜觀望。")
         if alerts:
             cm.append(f"另有 {len(alerts)} 檔強勢股出現轉弱訊號，若持有宜先減碼一半。")
         return picks, alerts, market, cm
