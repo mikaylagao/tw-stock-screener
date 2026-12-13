@@ -277,23 +277,35 @@ def _latest_official_codes():
     return {"twse": [], "tpex": []}
 
 
+MIS_WORKERS = 4   # 即時行情同時請求數（原為逐批循序，每批後再睡 1 秒）
+MIS_GAP = 0.2     # 同一執行緒兩批之間的間隔
+
+
+def _mis_batch(ex, batch_codes):
+    batch = "|".join(f"{ex}_{c}.tw" for c in batch_codes)
+    url = f"https://mis.twse.com.tw/stock/api/getStockInfo.jsp?json=1&delay=0&ex_ch={batch}"
+    j = None
+    for attempt in range(3):
+        try:
+            req = urllib.request.Request(url, headers={**UA, "Referer": "https://mis.twse.com.tw/stock/index.jsp"})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                j = json.loads(r.read(5_000_000).decode("utf-8", "replace"))
+            break
+        except Exception as e:
+            log(f"  ! mis 重試 {attempt + 1}: {e!r}")
+            time.sleep(3)
+    time.sleep(MIS_GAP)
+    return j
+
+
 def fetch_mis(d, codes, ex):
     """回傳暫行版行情。收盤價取最後成交價（z，若無則取最近一筆成交 trade.z）。"""
+    from concurrent.futures import ThreadPoolExecutor
     rows, as_of = {}, ""
-    for k in range(0, len(codes), 100):
-        batch = "|".join(f"{ex}_{c}.tw" for c in codes[k:k + 100])
-        url = f"https://mis.twse.com.tw/stock/api/getStockInfo.jsp?json=1&delay=0&ex_ch={batch}"
-        j = None
-        for attempt in range(3):
-            try:
-                req = urllib.request.Request(url, headers={**UA, "Referer": "https://mis.twse.com.tw/stock/index.jsp"})
-                with urllib.request.urlopen(req, timeout=30) as r:
-                    j = json.loads(r.read(5_000_000).decode("utf-8", "replace"))
-                break
-            except Exception as e:
-                log(f"  ! mis 重試 {attempt + 1}: {e!r}")
-                time.sleep(3)
-        time.sleep(1.0)
+    chunks = [codes[k:k + 100] for k in range(0, len(codes), 100)]
+    with ThreadPoolExecutor(max_workers=MIS_WORKERS) as pool:
+        results = list(pool.map(lambda c: _mis_batch(ex, c), chunks))  # 依批次順序回傳，結果與循序相同
+    for j in results:
         for m in (j or {}).get("msgArray", []):
             if m.get("d") != d or not m.get("c"):
                 continue  # 非當日資料（休市或尚未開盤）
