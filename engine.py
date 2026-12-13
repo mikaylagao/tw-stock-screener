@@ -409,6 +409,7 @@ class Engine:
         cov = self.disp_db.get("covered", {})
         picks, alerts, market, comment = self._picks(rows, date)
         return {
+            "picksNotice": "名單是收盤漲停股，收盤時可能買不到；回測隔天碰到漲停約3成，不是每檔都會漲停。",
             "picks": picks,
             "alerts": alerts,
             "market": market,
@@ -510,50 +511,51 @@ class Engine:
                   "limitUp": lu, "limitDown": ld, "newHigh": nh, "newLow": nl, "newHighPrev": nh_prev,
                   "tone": "弱" if weak else "強" if strong_mkt else "中性"}
         picks, alerts = [], []
+        bars_all = self.bars
         for r in traded:
             s = states.get(r["code"])
             if not s or r["c"] < self.PICK_MIN_CLOSE or (r["v"] or 0) < self.PICK_MIN_LOTS * 1000:
                 continue
             in_disp = r["disp"] and r["disp"]["start"] <= date <= r["disp"]["end"] and r["f"]["s7"] is not True
-            # ---- 出場警示（強勢股轉弱）----
-            warn = []
+            # ---- 出場警示（強勢股轉弱）／提醒 ----
+            warn, remind = [], []
             if s["luPrev"] and r["chg"] < 0:
                 warn.append("漲停次日轉跌")
-            if s["touchLU"] and r["chg"] < 0:
-                warn.append("盤中觸及漲停後翻黑")
             if s["upDays"] >= 3 and (s["gain3"] or 0) >= 15 and (r["vinc"] or 0) >= 100:
-                warn.append(f"連漲 {s['upDays']} 日後爆量（量增 {r['vinc']:.0f}%）")
+                remind.append(f"連漲 {s['upDays']} 日後爆量（量增 {r['vinc']:.0f}%），僅提醒、不建議因此減碼")
             if s["recentNH"] and s["breakLow5"]:
                 warn.append("近期創高後跌破前 5 日低點（支撐）")
-            if warn:
+            if warn or remind:
                 alerts.append({"code": r["code"], "name": r["name"], "mkt": r["mkt"], "c": r["c"], "chg": r["chg"],
-                               "v": r["v"], "vinc": r["vinc"], "warn": warn})
-            # ---- 強勢股觀察 ----
-            if in_disp or s["ld"] or r["chg"] < 0:
-                continue  # 處置中、跌停、當日下跌不列入（只追強勢股）
-            score, why, risk = 0, [], []
-            def add(pts, text):
-                nonlocal score
-                score += pts; why.append(text)
-            if s["lu"]: add(3, "收盤漲停")
-            if s["nh60"]:
-                add(3, "收盤創 60 日新高")
-                if s["nhAll"]: add(1, "創資料期間（約半年）新高")
-            if s["upDays"] >= 3 and not s["lu"]: add(2, f"連漲 {s['upDays']} 日・漲不停")
-            if weak and r["chg"] >= 0: add(2, f"大盤弱勢（{up} 漲／{down} 跌）中逆勢{'收紅' if r['chg'] > 0 else '平盤'}")
-            if s["round"]: add(1, f"突破整數關卡 {s['round']:,}")
-            if r["f"]["s1"]: add(1, "突破昨高且量增")
-            if score < 3:
+                               "v": r["v"], "vinc": r["vinc"], "warn": warn, "remind": remind})
+            # ---- 今日選股：今天收盤漲停（排除一字漲停），隔天碰漲停就賣 ----
+            if in_disp or not s["lu"]:
                 continue
+            b = bars_all[r["code"]][i]
+            if None not in (b[2], b[3], b[4], b[5]) and abs(b[2] - b[3]) < 1e-6 and abs(b[3] - b[4]) < 1e-6 and abs(b[4] - b[5]) < 1e-6:
+                continue  # 一字漲停（開=高=低=收）買不到
+            lu20n = r.get("lu20n") or 0
+            score, why = 3, ["收盤漲停"]
+            if s["luPrev"]:
+                score += 2; why.append("連2日漲停")
+            if lu20n >= 3:
+                score += 2; why.append(f"近20日漲停{lu20n}次")
+            prior_h = [bars_all[r["code"]][j][3] for j in range(max(0, i - 120), i)
+                       if bars_all[r["code"]][j] and bars_all[r["code"]][j][3] is not None]
+            if len(prior_h) >= 60 and r["c"] > max(prior_h):
+                score += 1; why.append("收盤高於前120日最高")
+            elif r["f"].get("c12") is True:
+                score += 1; why.append("創上市以來新高")
+            nxt = b[8] if (r["mkt"] == "上櫃" and b[8]) else calc_limit_up(r["c"])
+            nxt_txt = f"{nxt:,.2f}".rstrip("0").rstrip(".")
+            risk = []
             if r["vinc"] is not None and r["vinc"] > 200:
-                risk.append(f"爆量（量增 {r['vinc']:.0f}%），留意漲勢是否趨緩")
-            if s["upDays"] >= 3 and (s["gain3"] or 0) >= 15:
-                risk.append(f"3 日已漲 {s['gain3']:.0f}%，避免追高重押")
-            if warn:
-                risk.extend(warn)
+                risk.append(f"爆量（量增 {r['vinc']:.0f}%）")
             picks.append({"code": r["code"], "name": r["name"], "mkt": r["mkt"], "c": r["c"], "chg": r["chg"],
-                          "v": r["v"], "vinc": r["vinc"], "score": score, "why": why, "risk": risk})
-        picks.sort(key=lambda x: (-x["score"], -x["chg"]))
+                          "v": r["v"], "vinc": r["vinc"], "score": score, "lu20n": lu20n, "why": why, "risk": risk,
+                          "nextLimit": nxt,
+                          "exit": f"隔天掛漲停價 {nxt_txt} 賣出；開盤後跌破開盤價1%就賣；都沒發生就收盤前賣。"})
+        picks.sort(key=lambda x: (-x["score"], -x["lu20n"], -x["c"]))
         alerts.sort(key=lambda x: (-len(x["warn"]), x["chg"]))
         picks, alerts = picks[:self.PICK_TOP], alerts[:self.ALERT_TOP]
         # 入選名單決定後，畫面一律依收盤價由高到低排序
@@ -573,11 +575,15 @@ class Engine:
         else:
             cm.append("盤勢拉鋸：以逆勢不跌、突破前高或整數關卡的個股為主要觀察對象。")
         if picks:
-            cm.append("今日價格表現最強：" + "、".join(f"{p['name']}（{p['why'][0]}）" for p in picks[:3]) + "。")
+            cm.append(f"今日收盤漲停、符合條件的有 {len(picks)} 檔：" + "、".join(p["name"] for p in picks[:3]) + ("等。" if len(picks) > 3 else "。"))
         else:
-            cm.append("今日收盤價 ≥100 元的個股中，沒有符合強勢條件者，宜觀望。")
-        if alerts:
-            cm.append(f"另有 {len(alerts)} 檔強勢股出現轉弱訊號，若持有宜先減碼一半。")
+            cm.append("今天沒有收盤漲停的100元以上股票")
+        n_warn = sum(1 for a in alerts if a["warn"])
+        n_rem = sum(1 for a in alerts if a["remind"] and not a["warn"])
+        if n_warn:
+            cm.append(f"另有 {n_warn} 檔強勢股出現轉弱訊號，若持有宜先減碼一半。")
+        if n_rem:
+            cm.append(f"另有 {n_rem} 檔連漲後爆量，僅提醒，不建議因此減碼。")
         return picks, alerts, market, cm
 
     def dates(self):

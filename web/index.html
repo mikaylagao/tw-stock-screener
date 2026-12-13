@@ -478,26 +478,28 @@ function renderPicks(){
   const rules = `<section class="card">
     <h3 class="sec">選股邏輯與紀律</h3>
     <ul class="rules">
-      <li><b>只追強勢股</b>：收盤漲停 +3、收盤創 60 日新高 +3（同時創半年新高再 +1）、連漲 3 日以上 +2、大盤弱勢中逆勢收紅 +2、突破整數關卡 +1、突破昨高且量增 +1；3 分以上入選。只看價格，不用均線、MACD 或籌碼。</li>
+      <li><b>今天收盤漲停才入選</b>（排除一字漲停，買不到）：基本 3 分；昨天也收盤漲停 +2；近 20 日（含今天）漲停 ≥3 次 +2；收盤高於前 120 日最高或創上市以來新高 +1。依分數、近 20 日漲停次數、收盤價取前 12 檔。只看價格，不用均線、MACD 或籌碼。</li>
       <li><b>不碰弱勢股</b>：當日下跌、跌停、處置中的不列入；只列收盤價 ≥100 元、成交量 ≥500 張。</li>
-      <li><b>出場訊號</b>：漲停次日轉跌、盤中觸及漲停後翻黑、連漲後爆量、創高後跌破前 5 日低點。漲停鎖住不賣；下跌先砍一半，再跌再砍。</li>
+      <li><b>出場</b>：隔天掛漲停價賣出；開盤後跌破開盤價 1% 就賣；都沒發生就收盤前賣。</li>
+      <li><b>轉弱警示</b>：漲停次日轉跌、創高後跌破前 5 日低點；連漲後爆量僅提醒，不建議因此減碼。</li>
       <li><b>資金紀律</b>：小量分散（十多檔、每檔少量），總持股不超過資產三成；不融資、不攤平。創新高家數減少、新低增加時降低持股。</li>
     </ul>
     <div class="disc">以上是依固定規則自動產生的觀察名單，不是個人化投資建議；進出場請自行判斷並控管風險。</div>
   </section>`;
-  const alerts = A.length ? `<h3 class="sec" style="margin:18px 2px 10px">出場警示：強勢股轉弱 <span class="sub2">${A.length} 檔</span></h3>
+  const alerts = A.length ? `<h3 class="sec" style="margin:18px 2px 10px">出場警示與提醒 <span class="sub2">${A.length} 檔</span></h3>
     <div class="pickGrid">${A.map(a=>`<article class="pick alert">
       <div class="ptop"><div><div class="pname">${esc(a.name)}</div><div class="pmeta">${a.code}・${a.mkt}・${lots(a.v)} 張${a.vinc!=null?`・量增 ${pct(a.vinc)}`:""}</div></div>
         <div class="pprice"><div class="px">${nf(a.c)}</div><div class="pc ${cls(a.chg)}">${pct(a.chg)}</div></div></div>
-      <div class="tags">${a.warn.map(w=>`<span class="tag risk">⚠ ${esc(w)}</span>`).join("")}</div></article>`).join("")}</div>` : "";
+      <div class="tags">${a.warn.map(w=>`<span class="tag risk">⚠ ${esc(w)}</span>`).join("")}${(a.remind||[]).map(w=>`<span class="tag why">提醒：${esc(w)}</span>`).join("")}</div></article>`).join("")}</div>` : "";
   const body = P.length ? P.map((p,i)=>`<article class="pick">
     <div class="ptop"><div class="rank">${i+1}</div><div><div class="pname">${esc(p.name)}</div><div class="pmeta">${p.code}・${p.mkt}・${lots(p.v)} 張${p.vinc!=null?`・量增 ${pct(p.vinc)}`:""}</div></div>
       <div class="pprice"><div class="px">${nf(p.c)}</div><div class="pc ${cls(p.chg)}">${pct(p.chg)}</div></div></div>
-    <div class="score">強勢分數 <b>${p.score}</b></div>
+    <div class="score">分數 <b>${p.score}</b>・隔天漲停價 <b>${nf(p.nextLimit)}</b></div>
     <div class="tags">${p.why.map(w=>`<span class="tag why">${esc(w)}</span>`).join("")}</div>
     ${p.risk.length?`<div class="tags">${p.risk.map(w=>`<span class="tag risk">⚠ ${esc(w)}</span>`).join("")}</div>`:""}
-  </article>`).join("") : `<div class="card empty">今日沒有符合強勢條件的個股，宜觀望。</div>`;
-  $("#picksBox").innerHTML = head + `<h3 class="sec" style="margin:4px 2px 10px">強勢股觀察 <span class="sub2">${P.length} 檔</span></h3><div class="pickGrid">${body}</div>` + alerts + `<div style="height:16px"></div>` + rules;
+    <div class="desc" style="margin-top:8px;font-size:13px">${esc(p.exit||"")}</div>
+  </article>`).join("") : `<div class="card empty">今天沒有收盤漲停的100元以上股票</div>`;
+  $("#picksBox").innerHTML = head + `<h3 class="sec" style="margin:4px 2px 4px">今日選股：收盤漲停 <span class="sub2">${P.length} 檔</span></h3><div class="desc" style="margin:0 2px 10px">${esc(DATA.picksNotice||"")}</div><div class="pickGrid">${body}</div>` + alerts + `<div style="height:16px"></div>` + rules;
   LIST = [];
 }
 
@@ -512,8 +514,8 @@ const csvq = s => { s = s==null?"":String(s); return /[",\n]/.test(s) ? '"'+s.re
 function exportCsv(){
   if (!DATA) return;
   if (cur === "picks"){
-    const lines = ["排名,股票名稱,代號,市場,收盤價,今日漲跌幅(%),成交量(張),量增幅(%),強勢分數,入選理由,風險提示"];
-    (DATA.picks||[]).forEach((p,i)=>lines.push([i+1,p.name,p.code,p.mkt,p.c,p.chg?.toFixed(2),Math.round((p.v||0)/1000),p.vinc==null?"":p.vinc.toFixed(2),p.score,p.why.join("；"),p.risk.join("；")].map(csvq).join(",")));
+    const lines = ["排名,股票名稱,代號,市場,收盤價,今日漲跌幅(%),成交量(張),量增幅(%),分數,隔天漲停價,入選理由,風險提示,出場"];
+    (DATA.picks||[]).forEach((p,i)=>lines.push([i+1,p.name,p.code,p.mkt,p.c,p.chg?.toFixed(2),Math.round((p.v||0)/1000),p.vinc==null?"":p.vinc.toFixed(2),p.score,p.nextLimit??"",p.why.join("；"),p.risk.join("；"),p.exit||""].map(csvq).join(",")));
     return download(`今日選股觀察_${DATA.date}${DATA.status?.provisional?"_暫行":""}.csv`, lines.join("\n"));
   }
   const cols = ["name","code",...columns().slice(1)];
