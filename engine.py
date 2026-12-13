@@ -383,6 +383,9 @@ class Engine:
             last = {}
             for si, sk in enumerate(STRAT_KEYS):
                 pos = len(COND_KEYS) + si
+                if r["f"][sk] is True:  # 含當天
+                    last[sk] = date
+                    continue
                 for j in range(i - 1, -1, -1):
                     if fs[j] and fs[j][pos] == "1":
                         last[sk] = self.days[j]
@@ -421,7 +424,7 @@ class Engine:
         }
 
     # ------------------------------------------------------------
-    PICK_MIN_CLOSE = 200
+    PICK_MIN_CLOSE = 100
     PICK_MIN_LOTS = 500
     PICK_TOP = 12
 
@@ -552,6 +555,9 @@ class Engine:
         picks.sort(key=lambda x: (-x["score"], -x["chg"]))
         alerts.sort(key=lambda x: (-len(x["warn"]), x["chg"]))
         picks, alerts = picks[:self.PICK_TOP], alerts[:self.ALERT_TOP]
+        # 入選名單決定後，畫面一律依收盤價由高到低排序
+        picks.sort(key=lambda x: (-x["c"], x["code"]))
+        alerts.sort(key=lambda x: (-x["c"], x["code"]))
         # ---- 盤勢評語 ----
         tone = {"弱": "賣壓明顯、市場偏弱", "強": "買盤積極、市場偏強", "中性": "多空互見"}[market["tone"]]
         cm = [f"今日上漲 {up} 家、下跌 {down} 家，{tone}。收盤創 60 日新高 {nh} 檔、創新低 {nl} 檔；漲停 {lu} 檔、跌停 {ld} 檔。"]
@@ -568,7 +574,7 @@ class Engine:
         if picks:
             cm.append("今日價格表現最強：" + "、".join(f"{p['name']}（{p['why'][0]}）" for p in picks[:3]) + "。")
         else:
-            cm.append("今日收盤價 ≥200 元的個股中，沒有符合強勢條件者，宜觀望。")
+            cm.append("今日收盤價 ≥100 元的個股中，沒有符合強勢條件者，宜觀望。")
         if alerts:
             cm.append(f"另有 {len(alerts)} 檔強勢股出現轉弱訊號，若持有宜先減碼一半。")
         return picks, alerts, market, cm
