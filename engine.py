@@ -529,8 +529,8 @@ class Engine:
                 alerts.append({"code": r["code"], "name": r["name"], "mkt": r["mkt"], "c": r["c"], "chg": r["chg"],
                                "v": r["v"], "vinc": r["vinc"], "warn": warn, "remind": remind})
             # ---- 今日選股：今天收盤漲停（排除一字漲停），隔天碰漲停就賣 ----
-            if in_disp or not s["lu"]:
-                continue
+            if not s["lu"]:
+                continue  # 處置股也列入，另標示「處置中」
             b = bars_all[r["code"]][i]
             if None not in (b[2], b[3], b[4], b[5]) and abs(b[2] - b[3]) < 1e-6 and abs(b[3] - b[4]) < 1e-6 and abs(b[4] - b[5]) < 1e-6:
                 continue  # 一字漲停（開=高=低=收）買不到
@@ -553,7 +553,7 @@ class Engine:
                 risk.append(f"爆量（量增 {r['vinc']:.0f}%）")
             picks.append({"code": r["code"], "name": r["name"], "mkt": r["mkt"], "c": r["c"], "chg": r["chg"],
                           "v": r["v"], "vinc": r["vinc"], "score": score, "lu20n": lu20n, "why": why, "risk": risk,
-                          "nextLimit": nxt,
+                          "nextLimit": nxt, "inDisp": bool(in_disp),
                           "exit": f"隔天掛漲停價 {nxt_txt} 賣出；開盤後跌破開盤價1%就賣；都沒發生就收盤前賣。"})
         picks.sort(key=lambda x: (-x["score"], -x["lu20n"], -x["c"]))
         alerts.sort(key=lambda x: (-len(x["warn"]), x["chg"]))
