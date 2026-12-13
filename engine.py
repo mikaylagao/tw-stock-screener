@@ -16,6 +16,7 @@ MACD_MIN = 120
 COND_KEYS = ["c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9", "c10", "c11", "c12", "luPrev", "mS", "mG", "mT", "disp"]
 STRAT_KEYS = [f"s{i}" for i in range(1, 15)]
 TOP_LU20 = 50  # s14：近 20 日收盤漲停次數前 N 名
+TOP_LU20_MIN_CLOSE = 100  # s14：先篩收盤價 ≥ 100 元，再取前 N 名
 ALL_KEYS = COND_KEYS + STRAT_KEYS
 ENC = {True: "1", False: "0", None: "?"}
 DEC = {"1": True, "0": False, "?": None}
@@ -396,8 +397,8 @@ class Engine:
                 if isinstance(vv, float) and (math.isnan(vv) or math.isinf(vv)):
                     r[kk] = None
             rows.append(r)
-        # s14 近 20 日收盤漲停次數前 N 名：次數多者在前，同次數以收盤價高者在前
-        cand = sorted((r for r in rows if r.get("lu20n") and r["c"] is not None),
+        # s14 近 20 日收盤漲停次數前 N 名：先篩收盤價 ≥100 元，再取前 N 名；次數多者在前，同次數以收盤價高者在前
+        cand = sorted((r for r in rows if r.get("lu20n") and r["c"] is not None and r["c"] >= TOP_LU20_MIN_CLOSE),
                       key=lambda r: (-r["lu20n"], -r["c"], r["code"]))
         top = {r["code"] for r in cand[:TOP_LU20]}
         for r in rows:
