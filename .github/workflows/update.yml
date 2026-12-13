@@ -11,6 +11,7 @@ on:
     - cron: "40 8 * * 1-5"
     - cron: "40 10 * * 1-5"
     - cron: "10 13 * * 1-5"
+  # 外部排程（cron-job.org）於平日 13:29 呼叫 workflow_dispatch 並帶 provisional=true，可準時觸發
   workflow_dispatch:
     inputs:
       refetch:
@@ -53,7 +54,13 @@ jobs:
           REFETCH: ${{ github.event.inputs.refetch }}
           PROVISIONAL: ${{ github.event.schedule == '31 5 * * 1-5' || github.event.schedule == '5 6 * * 1-5' || github.event.inputs.provisional == 'true' }}
         run: |
-          if [ "$PROVISIONAL" = "true" ]; then python fetch.py --provisional; exit 0; fi
+          if [ "$PROVISIONAL" = "true" ]; then
+            # 可提早（例如 13:29）被觸發：環境已備妥，等到 13:30:10（收盤試算撮合後）再抓即時行情。
+            # 只在 15 分鐘內才等；更早或已過該時間則立即執行。
+            now=$(date +%s); target=$(date -d "13:30:10" +%s); gap=$((target - now))
+            if [ "$gap" -gt 0 ] && [ "$gap" -le 900 ]; then echo "等待 ${gap} 秒至 13:30:10 再抓行情"; sleep "$gap"; fi
+            python fetch.py --provisional; exit 0
+          fi
           if [ -n "$REFETCH" ]; then python fetch.py --refetch "$REFETCH"; fi
           python fetch.py
       - name: 保存資料到儲存庫
