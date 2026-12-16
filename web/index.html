@@ -262,7 +262,7 @@ dialog ol{padding-left:20px;margin:6px 0 14px;line-height:1.8}
 "use strict";
 const $ = s => document.querySelector(s);
 const STRATS = [
-  {k:"picks", n:"★ 今日選股觀察", d:"以價格強弱為核心：追收盤漲停、創新高、突破前高與整數關卡、連漲、逆勢不跌的強勢股，並列出強勢股轉弱的出場警示。", cols:[]},
+  {k:"picks", n:"★ 今日選股觀察", d:"買在跌不下去、賣在漲不上去：從技術面、籌碼面（外資＋投信）、大盤強弱、個股位階挑出買進名單與弱勢出場名單。", cols:[]},
   {k:"s2", n:"20日漲停破五日", d:"最近 20 個交易日至少一天收盤漲停，且今日收盤價低於五日線（不要求今天才剛跌破）。", cols:["lu20d","limit"]},
   {k:"s5", n:"低點墊高・量縮", d:"今日最低價高於前一交易日最低價，且今日成交量小於前一交易日（相等不列入）。", cols:["l","lp"]},
   {k:"s1", n:"突破增量", d:"今日最高價高於前一交易日最高價，且今日成交量大於前一交易日。", cols:[]},
@@ -472,37 +472,35 @@ mq.addEventListener?.("change", ()=>DATA && run());
 function renderPicks(){
   const P = DATA.picks || [], A = DATA.alerts || [], M = DATA.market || {}, st = DATA.status || {};
   const toneCls = M.tone==="強" ? "up" : M.tone==="弱" ? "dn" : "";
+  const zhang = x => x==null ? "—" : (x/1000>=0?"+":"")+Math.round(x/1000).toLocaleString()+" 張";
+  const chipNote = (M.chipDays||[]).length && (M.chipDays||[]).some(d=>d!==DATA.date)
+    ? `<div class="desc" style="margin:0 2px 10px;color:#b45309">外資投信用 ${(M.chipDays||[]).map(fmtD).join("、")} 正式資料（當天法人資料約 15:00 後公布，之後自動更新）。</div>` : "";
   const head = `<section class="card">
     <h3 class="sec">今日盤勢 <span class="sub2">${fmtD(DATA.date)}・${st.provisional?`${PROV_LABEL}（行情時間 ${esc(st.asOf||"")}）`:"官方收盤資料"}</span></h3>
-    <div class="mk"><span>市場 <b class="${toneCls}">偏${esc(M.tone||"—")}</b></span><span>上漲 <b class="up">${M.up??"—"}</b></span><span>下跌 <b class="dn">${M.down??"—"}</b></span>
+    <div class="mk"><span>大盤 <b class="${toneCls}">偏${esc(M.tone||"—")}</b></span><span>上漲 <b class="up">${M.up??"—"}</b></span><span>下跌 <b class="dn">${M.down??"—"}</b></span>
       <span>創新高 <b class="up">${M.newHigh??"—"}</b></span><span>創新低 <b class="dn">${M.newLow??"—"}</b></span><span>漲停 <b class="up">${M.limitUp??"—"}</b></span><span>跌停 <b class="dn">${M.limitDown??"—"}</b></span></div>
     <div class="comment">${(DATA.comment||[]).map(esc).join("")}</div>
   </section>`;
+  const ruleList = (R) => (R||[]).map(x=>`<li><b>${esc(x.n)}</b>：${esc(x.d)}</li>`).join("");
   const rules = `<section class="card">
-    <h3 class="sec">選股邏輯與紀律</h3>
-    <ul class="rules">
-      <li><b>今天收盤漲停才入選</b>（排除一字漲停，買不到）：基本 3 分；昨天也收盤漲停 +2；近 20 日（含今天）漲停 ≥3 次 +2；收盤高於前 120 日最高或創上市以來新高 +1。依分數、近 20 日漲停次數、收盤價取前 12 檔。只看價格，不用均線、MACD 或籌碼。</li>
-      <li><b>門檻</b>：只列收盤價 ≥100 元、成交量 ≥500 張；處置股照列，並標示「處置中」。</li>
-      <li><b>出場</b>：隔天掛漲停價賣出；開盤後跌破開盤價 1% 就賣；都沒發生就收盤前賣。</li>
-      <li><b>轉弱警示</b>：漲停次日轉跌、創高後跌破前 5 日低點；連漲後爆量僅提醒，不建議因此減碼。</li>
-      <li><b>資金紀律</b>：小量分散（十多檔、每檔少量），總持股不超過資產三成；不融資、不攤平。創新高家數減少、新低增加時降低持股。</li>
-    </ul>
-    <div class="disc">以上是依固定規則自動產生的觀察名單，不是個人化投資建議；進出場請自行判斷並控管風險。</div>
+    <h3 class="sec">買進名單：跌不下去（以下條件全部符合才列）</h3>
+    <ul class="rules"><li><b>門檻</b>：收盤價 ≥100 元、成交量 ≥500 張；處置股照列，並標示「處置中」。</li>${ruleList(DATA.buyRules)}
+      <li><b>防守價</b>：近 3 日最低價；收盤跌破就出場。</li>
+      <li><b>大盤強弱</b>：上漲家數與下跌家數比較；大盤偏弱時名單照列，建議減少張數。</li></ul>
+    <h3 class="sec" style="margin-top:14px">出場名單：漲不上去（以下條件全部符合才列）</h3>
+    <ul class="rules"><li><b>門檻</b>：收盤價 ≥100 元、成交量 ≥500 張。</li>${ruleList(DATA.exitRules)}</ul>
+    <div class="disc">兩份名單都依收盤價由高到低排序。依固定規則自動產生，不是個人化投資建議；進出場請自行判斷並控管風險。</div>
   </section>`;
-  const alerts = A.length ? `<h3 class="sec" style="margin:18px 2px 10px">出場警示與提醒 <span class="sub2">${A.length} 檔</span></h3>
-    <div class="pickGrid">${A.map(a=>`<article class="pick alert">
-      <div class="ptop"><div><div class="pname">${esc(a.name)}</div><div class="pmeta">${a.code}・${a.mkt}・${lots(a.v)} 張${a.vinc!=null?`・量增 ${pct(a.vinc)}`:""}</div></div>
-        <div class="pprice"><div class="px">${nf(a.c)}</div><div class="pc ${cls(a.chg)}">${pct(a.chg)}</div></div></div>
-      <div class="tags">${a.warn.map(w=>`<span class="tag risk">⚠ ${esc(w)}</span>`).join("")}${(a.remind||[]).map(w=>`<span class="tag why">提醒：${esc(w)}</span>`).join("")}</div></article>`).join("")}</div>` : "";
-  const body = P.length ? P.map((p,i)=>`<article class="pick">
-    <div class="ptop"><div class="rank">${i+1}</div><div><div class="pname">${esc(p.name)}</div><div class="pmeta">${p.code}・${p.mkt}・${lots(p.v)} 張${p.vinc!=null?`・量增 ${pct(p.vinc)}`:""}</div></div>
+  const card = (p, isExit) => `<article class="pick ${isExit?"alert":""}">
+    <div class="ptop"><div><div class="pname">${esc(p.name)}</div><div class="pmeta">${p.code}・${p.mkt}・${lots(p.v)} 張</div></div>
       <div class="pprice"><div class="px">${nf(p.c)}</div><div class="pc ${cls(p.chg)}">${pct(p.chg)}</div></div></div>
-    <div class="score">分數 <b>${p.score}</b>・隔天漲停價 <b>${nf(p.nextLimit)}</b></div>
-    <div class="tags">${p.inDisp?`<span class="tag risk">處置中</span>`:""}${p.why.map(w=>`<span class="tag why">${esc(w)}</span>`).join("")}</div>
-    ${p.risk.length?`<div class="tags">${p.risk.map(w=>`<span class="tag risk">⚠ ${esc(w)}</span>`).join("")}</div>`:""}
-    <div class="desc" style="margin-top:8px;font-size:13px">${esc(p.exit||"")}</div>
-  </article>`).join("") : `<div class="card empty">今天沒有收盤漲停的100元以上股票</div>`;
-  $("#picksBox").innerHTML = head + `<h3 class="sec" style="margin:4px 2px 4px">今日選股：收盤漲停 <span class="sub2">${P.length} 檔</span></h3><div class="desc" style="margin:0 2px 10px">${esc(DATA.picksNotice||"")}</div><div class="pickGrid">${body}</div>` + alerts + `<div style="height:16px"></div>` + rules;
+    <div class="score">外資 <b>${zhang(p.fi)}</b>・投信 <b>${zhang(p.it)}</b>・位階 <b>${p.pos==null?"—":p.pos.toFixed(0)+"%"}</b>${isExit?"":`・防守價 <b>${nf(p.stop)}</b>`}</div>
+    <div class="tags">${p.inDisp?`<span class="tag risk">處置中</span>`:""}${(isExit?p.warn:p.why).map(w=>`<span class="tag ${isExit?"risk":"why"}">${esc(w)}</span>`).join("")}</div>
+  </article>`;
+  const body = P.length ? P.map(p=>card(p,false)).join("") : `<div class="card empty">今天沒有符合全部條件的買進股票</div>`;
+  const alerts = `<h3 class="sec" style="margin:18px 2px 10px">出場：漲不上去 <span class="sub2">${A.length} 檔</span></h3>
+    <div class="pickGrid">${A.length ? A.map(a=>card(a,true)).join("") : `<div class="card empty">今天沒有符合全部出場條件的股票</div>`}</div>`;
+  $("#picksBox").innerHTML = head + `<h3 class="sec" style="margin:4px 2px 4px">買進：跌不下去 <span class="sub2">${P.length} 檔</span></h3><div class="desc" style="margin:0 2px 10px">${esc(DATA.picksNotice||"")}</div>${chipNote}<div class="pickGrid">${body}</div>` + alerts + `<div style="height:16px"></div>` + rules;
   LIST = [];
 }
 
@@ -517,8 +515,10 @@ const csvq = s => { s = s==null?"":String(s); return /[",\n]/.test(s) ? '"'+s.re
 function exportCsv(){
   if (!DATA) return;
   if (cur === "picks"){
-    const lines = ["排名,股票名稱,代號,市場,收盤價,今日漲跌幅(%),成交量(張),量增幅(%),分數,隔天漲停價,入選理由,風險提示,出場"];
-    (DATA.picks||[]).forEach((p,i)=>lines.push([i+1,p.name,p.code,p.mkt,p.c,p.chg?.toFixed(2),Math.round((p.v||0)/1000),p.vinc==null?"":p.vinc.toFixed(2),p.score,p.nextLimit??"",p.why.join("；"),p.risk.join("；")+(p.inDisp?"；處置中":""),p.exit||""].map(csvq).join(",")));
+    const lines = ["名單,股票名稱,代號,市場,收盤價,今日漲跌幅(%),成交量(張),外資(張),投信(張),法人資料日,位階(%),防守價,符合條件,處置中"];
+    const z = x => x==null ? "" : Math.round(x/1000);
+    (DATA.picks||[]).forEach(p=>lines.push(["買進",p.name,p.code,p.mkt,p.c,p.chg?.toFixed(2),Math.round((p.v||0)/1000),z(p.fi),z(p.it),p.chipDay||"",p.pos??"",p.stop??"",p.why.join("；"),p.inDisp?"是":""].map(csvq).join(",")));
+    (DATA.alerts||[]).forEach(p=>lines.push(["出場",p.name,p.code,p.mkt,p.c,p.chg?.toFixed(2),Math.round((p.v||0)/1000),z(p.fi),z(p.it),p.chipDay||"",p.pos??"","",p.warn.join("；"),p.inDisp?"是":""].map(csvq).join(",")));
     return download(`今日選股觀察_${DATA.date}${DATA.status?.provisional?"_暫行":""}.csv`, lines.join("\n"));
   }
   const cols = ["name","code",...columns().slice(1)];
