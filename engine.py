@@ -22,6 +22,10 @@ ENC = {True: "1", False: "0", None: "?"}
 DEC = {"1": True, "0": False, "?": None}
 
 
+def fmtd(d):  # 20261216 -> 12/16
+    return f"{int(d[4:6])}/{int(d[6:8])}"
+
+
 def AND(*xs):
     if any(x is False for x in xs):
         return False
@@ -85,6 +89,35 @@ class Engine:
         self.load()
 
     # ------------------------------------------------------------
+    # 資料完整度：每個市場的檔數與前一個官方交易日比較；明顯短少即列為不完整（網站以紅字警示）
+    COVER_MIN = {"twse": 0.99, "tpex": 0.99, "inst_twse": 0.90, "inst_tpex": 0.90}
+    COVER_NAME = {"twse": "上市行情", "tpex": "上櫃行情", "inst_twse": "上市投信", "inst_tpex": "上櫃投信"}
+
+    def _check_completeness(self, raw):
+        last = {}  # 各來源最近一個官方交易日的檔數
+        for i, d in enumerate(raw):
+            st = self.status[self.days[i]]
+            st["cover"], st["short"] = {}, []
+            for k in ("twse", "tpex", "inst_twse", "inst_tpex"):
+                part = d.get(k, {})
+                n = len(part.get("rows", {})) if part.get("ok") else 0
+                exp = last.get(k)
+                st["cover"][k] = [n, exp]
+                if part.get("ok") and exp and n < exp * self.COVER_MIN[k]:
+                    st["short"].append(f"{self.COVER_NAME[k]} {n}/{exp} 檔")
+                if part.get("ok") and not part.get("provisional"):
+                    last[k] = n
+            # 暫行版沿用前一、前二日正式投信：那兩天的投信也必須完整
+            if st.get("instPending"):
+                for dd in st["instPending"]:
+                    for k in ("inst_twse", "inst_tpex"):
+                        ps = self.status[dd]
+                        if not ps.get(k):
+                            st["short"].append(f"{fmtd(dd)} {self.COVER_NAME[k]} 缺")
+                        elif any(x.startswith(self.COVER_NAME[k]) for x in ps.get("short", [])):
+                            st["short"].append(f"{fmtd(dd)} {self.COVER_NAME[k]} 不完整")
+
+    # ------------------------------------------------------------
     def load(self):
         files = sorted(glob.glob(os.path.join(DAILY, "*.json")))
         self.days, self.status, raw = [], {}, []
@@ -127,6 +160,7 @@ class Engine:
             st["instPending"] = None
             if st["provisional"] and not (st["inst_twse"] and st["inst_tpex"]) and i >= 2:
                 st["instPending"] = [self.days[i - 1], self.days[i - 2]]
+        self._check_completeness(raw)
         # 處置
         self.disp_db = {"records": [], "covered": {}}
         if os.path.exists(DISPOSAL_FILE):

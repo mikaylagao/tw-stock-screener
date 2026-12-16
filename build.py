@@ -39,8 +39,23 @@ def main(keep_days):
         for j in jobs:
             _screen_one(j)
     tw = dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+    last_fetch = None  # 最近一次暫行版結果（沒寫入時網站以紅字說明）
+    fs = os.path.join(BASE, "data", "fetch_status.json")
+    if os.path.exists(fs):
+        with open(fs, encoding="utf-8") as fh:
+            last_fetch = json.load(fh)
+    # 發布前完整度檢查：最新交易日有缺就在執行紀錄標紅（網站本身也會顯示紅字）
+    if dates:
+        st0 = e.status[dates[0]["date"]]
+        miss = [n for k, n in (("twse", "上市行情"), ("tpex", "上櫃行情")) if not st0.get(k)]
+        bad = miss + st0.get("short", [])
+        if bad:
+            print(f"::error::{dates[0]['date']} 資料不完整：{'、'.join(bad)}", flush=True)
+    if last_fetch and not last_fetch.get("published") and (not dates or last_fetch["date"] > dates[0]["date"]):
+        print(f"::error::{last_fetch['date']} 暫行版不完整，未發布", flush=True)
     with open(os.path.join(SITE, "data", "dates.json"), "w", encoding="utf-8") as fh:
-        json.dump({"dates": dates, "static": True, "generatedAt": tw.strftime("%Y/%m/%d %H:%M")}, fh, ensure_ascii=False)
+        json.dump({"dates": dates, "static": True, "generatedAt": tw.strftime("%Y/%m/%d %H:%M"),
+                   "lastFetch": last_fetch}, fh, ensure_ascii=False)
     open(os.path.join(SITE, ".nojekyll"), "w").close()
     print(f"耗時 {time.time() - t0:.1f} 秒")
     print(f"site/ 已產生：{len(dates)} 個交易日（{dates[-1]['date']}～{dates[0]['date']}）" if dates else "無資料")
