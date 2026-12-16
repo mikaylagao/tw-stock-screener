@@ -57,6 +57,11 @@ def main(keep_days):
         json.dump({"dates": dates, "static": True, "generatedAt": tw.strftime("%Y/%m/%d %H:%M"),
                    "lastFetch": last_fetch}, fh, ensure_ascii=False)
     open(os.path.join(SITE, ".nojekyll"), "w").close()
+    try:  # 兒子的股市學習遊戲 Star Trader：與選股網站同一份收盤資料；失敗不影響選股網站
+        import star_trader_prices
+        star_trader_prices.build(SITE)
+    except Exception as ex:
+        print(f"::warning::Star Trader 行情未更新：{ex!r}", flush=True)
     print(f"耗時 {time.time() - t0:.1f} 秒")
     print(f"site/ 已產生：{len(dates)} 個交易日（{dates[-1]['date']}～{dates[0]['date']}）" if dates else "無資料")
 
