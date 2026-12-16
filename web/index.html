@@ -546,7 +546,8 @@ function statusBar(){
   // 紅字：資料不完整（會影響下單判斷）
   const errs = [], sh = s.short || [];
   const LF = LASTFETCH;
-  if (LF && !LF.published && LF.date > DATA.date && DATA.date === LATEST){
+  // 只在收盤後真的抓不齊時提醒；休市、尚未收盤（nodata）或半夜延遲的排程都不算
+  if (LF && !LF.published && !LF.nodata && (LF.at||"").slice(11,16) >= "13:30" && LF.date > DATA.date && DATA.date === LATEST){
     const dt = LF.detail || {}, f = (k, n) => dt[k] ? `${n} ${dt[k].n}/${dt[k].expected} 檔` : "";
     errs.push(`${fmtD(LF.date)} 收盤資料抓取不完整（${[f("twse","上市"), f("tpex","上櫃")].filter(Boolean).join("、")}），今天的結果尚未發布。下方是 ${fmtD(DATA.date)} 的結果，不是今天的。`);
   }
