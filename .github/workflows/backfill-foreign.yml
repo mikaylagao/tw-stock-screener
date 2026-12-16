@@ -1,0 +1,49 @@
+name: 回補外資買賣超
+
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "最多補幾天（0=全部）"
+        required: false
+        default: "0"
+  push:
+    branches: [buylist-foreign]
+    paths: [".github/workflows/backfill-foreign.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: backfill-foreign
+  cancel-in-progress: true
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 回補（6 台分工，每 8 天存一次，中途中斷也保留進度）
+        env:
+          TZ: Asia/Taipei
+          PYTHONIOENCODING: utf-8
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for n in $(seq 1 20); do
+            python fetch.py --backfill-foreign 8 --part "${{ matrix.part }}/6" | tee /tmp/bf.log
+            git add data/foreign
+            git diff --cached --quiet || git commit -qm "回補外資買賣超"
+            for t in 1 2 3 4 5; do
+              git pull -q --rebase origin "${GITHUB_REF_NAME}" && git push -q origin HEAD:"${GITHUB_REF_NAME}" && break
+              sleep $((RANDOM % 10 + 3))
+            done
+            grep -q "外資回補：0 天" /tmp/bf.log && break
+          done

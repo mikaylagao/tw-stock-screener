@@ -115,6 +115,15 @@ def fetch_tpex_quotes(d):
     return {"ok": True, "rows": rows}
 
 
+def _fidx(fields, *names):
+    """依欄位名稱找索引（官方欄位名稱可能微調，找不到回 None）。"""
+    for n in names:
+        for k, f in enumerate(fields):
+            if n in str(f).replace(" ", ""):
+                return k
+    return None
+
+
 def fetch_twse_inst(d):
     j = http_json(f"https://www.twse.com.tw/rwd/zh/fund/T86?date={d}&selectType=ALLBUT0999&response=json", "twse")
     if j is None:
@@ -123,12 +132,21 @@ def fetch_twse_inst(d):
         return {"ok": False, "nodata": True, "err": j.get("stat")}
     fields = j.get("fields", [])
     idx = fields.index("投信買賣超股數") if "投信買賣超股數" in fields else 10
-    rows = {}
+    # 外資 = 外陸資買賣超(不含外資自營商) + 外資自營商買賣超
+    f1 = _fidx(fields, "外陸資買賣超股數(不含外資自營商)", "外資買賣超股數(不含外資自營商)")
+    f2 = _fidx(fields, "外資自營商買賣超股數")
+    rows, fi = {}, {}
     for r in j.get("data", []):
         code = r[0].strip()
         if STOCK_RE.match(code):
             rows[code] = num(r[idx])
-    return {"ok": True, "rows": rows}
+            a = num(r[f1]) if f1 is not None else None
+            b = num(r[f2]) if f2 is not None else 0.0
+            fi[code] = None if a is None else a + (b or 0.0)
+    out = {"ok": True, "rows": rows}
+    if f1 is not None:
+        out["fi"] = fi
+    return out
 
 
 def fetch_tpex_inst(d):
@@ -138,12 +156,13 @@ def fetch_tpex_inst(d):
     tbs = [t for t in j.get("tables", []) if t and t.get("data")]
     if not tbs or str(j.get("date")) != d:
         return {"ok": False, "nodata": True, "err": "無資料"}
-    rows = {}
+    rows, fi = {}, {}
     for r in tbs[0]["data"]:
         code = r[0].strip()
         if STOCK_RE.match(code) and len(r) >= 24:
             rows[code] = num(r[13])  # 投信買賣超股數（第4組：外資不含自營/外資自營/外資合計/投信）
-    return {"ok": True, "rows": rows}
+            fi[code] = num(r[10])    # 外資及陸資合計買賣超股數（第3組）
+    return {"ok": True, "rows": rows, "fi": fi, "fields": (tbs[0].get("fields") or [])[:14]}
 
 
 # ---------------- 處置公告 ----------------
@@ -245,6 +264,7 @@ def fetch_day(d, force=False):
         if _official_ok(old):
             continue
         res = fn(d)
+        res.pop("fields", None)
         if res.get("ok") or not old.get("provisional"):
             cur[key] = res
         log(f"  {d} {key}: {'OK ' + str(len(res.get('rows', {}))) if res.get('ok') else res.get('err')}")
@@ -426,6 +446,53 @@ def run_provisional():
     update_disposal((dt.date.today() - dt.timedelta(days=PROV_DISPOSAL_DAYS)).strftime("%Y%m%d"), d)
 
 
+# ---------------- 外資買賣超回補（舊資料只存投信）----------------
+FOREIGN_DIR = os.path.join(DATA, "foreign")
+
+
+def has_foreign(d):
+    """該日兩市場是否都已有外資資料（存在當日檔的 fi 欄，或 data/foreign/ 回補檔）。"""
+    cur = load_day(d) or {}
+    p = os.path.join(FOREIGN_DIR, f"{d}.json")
+    fb = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
+    return all("fi" in cur.get(k, {}) or fb.get(k, {}).get("ok") for k in ("inst_twse", "inst_tpex"))
+
+
+def backfill_foreign(limit=30, part=None):
+    """為已存的官方交易日補抓外資買賣超，寫到 data/foreign/YYYYMMDD.json（不改動每日檔）。"""
+    os.makedirs(FOREIGN_DIR, exist_ok=True)
+    days = []
+    for f in sorted(os.listdir(DAILY)):
+        d = f[:8]
+        cur = load_day(d)
+        if not cur or cur.get("holiday") or not _official_ok(cur.get("twse", {})):
+            continue
+        if not has_foreign(d):
+            days.append(d)
+    if part:  # "k/n"：多台機器分工，各抓 1/n 的日期
+        k, n = map(int, part.split("/"))
+        days = [d for d in days if int(d) % n == k]
+    days = days[-limit:] if limit else days
+    log(f"== 外資回補：{len(days)} 天")
+    shown = False
+    for d in days:
+        p = os.path.join(FOREIGN_DIR, f"{d}.json")
+        old = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {"date": d}
+        for key, fn in (("inst_twse", fetch_twse_inst), ("inst_tpex", fetch_tpex_inst)):
+            if old.get(key, {}).get("ok"):
+                continue
+            res = fn(d)
+            if res.get("ok") and "fi" in res:
+                if not shown and res.get("fields"):
+                    log("  上櫃欄位：", res["fields"]); shown = True
+                old[key] = {"ok": True, "rows": res["fi"]}
+            else:
+                old[key] = {"ok": False, "err": res.get("err") or "無外資欄位"}
+            log(f"  {d} 外資 {key}: {'OK ' + str(len(old[key]['rows'])) if old[key].get('ok') else old[key]['err']}")
+        with open(p, "w", encoding="utf-8") as fh:
+            json.dump(old, fh, ensure_ascii=False, separators=(",", ":"))
+
+
 def run(start=None, end=None, refetch=None, progress=None):
     os.makedirs(DAILY, exist_ok=True)
     today = dt.date.today()
@@ -452,6 +519,10 @@ def run(start=None, end=None, refetch=None, progress=None):
     db_exists = os.path.exists(DISPOSAL_FILE)
     ds = (today - dt.timedelta(days=45)).strftime("%Y%m%d") if db_exists else (start or HISTORY_START)
     update_disposal(ds, today.strftime("%Y%m%d"))
+    # 舊資料沒有外資：每次補最近 30 天，數次之後補齊（首次可用 --backfill-foreign 0 一次補完）
+    if progress:
+        progress("補外資買賣超")
+    backfill_foreign(30)
     if progress:
         progress("完成")
 
@@ -462,8 +533,12 @@ if __name__ == "__main__":
     ap.add_argument("--to", dest="end")
     ap.add_argument("--refetch")
     ap.add_argument("--provisional", action="store_true", help="收盤後即時行情暫行版（15:30以官方資料校正）")
+    ap.add_argument("--backfill-foreign", type=int, default=None, help="補抓外資買賣超（天數，0=全部）")
+    ap.add_argument("--part", default=None, help="外資回補分工，例如 0/4")
     a = ap.parse_args()
-    if a.provisional:
+    if a.backfill_foreign is not None:
+        backfill_foreign(a.backfill_foreign, a.part)
+    elif a.provisional:
         run_provisional()
     else:
         run(a.start, a.end, a.refetch, progress=lambda m: log("==", m))

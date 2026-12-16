@@ -9,6 +9,7 @@ from decimal import Decimal, ROUND_FLOOR
 BASE = os.path.dirname(os.path.abspath(__file__))
 DAILY = os.path.join(BASE, "data", "daily")
 DISPOSAL_FILE = os.path.join(BASE, "data", "disposal.json")
+FOREIGN_DIR = os.path.join(BASE, "data", "foreign")  # 外資買賣超回補（舊的每日檔只存投信）
 ATH_FILE = os.path.join(BASE, "data", "ath_base.json")  # 資料起點之前的歷史最高價（backfill_ath.py 產生）
 TOL = 1e-8
 MACD_MIN = 120
@@ -19,6 +20,7 @@ TOP_LU20 = 50  # s14：近 20 日收盤漲停次數前 N 名
 TOP_LU20_MIN_CLOSE = 100  # s14：先篩收盤價 ≥ 100 元，再取前 N 名
 ALL_KEYS = COND_KEYS + STRAT_KEYS
 ENC = {True: "1", False: "0", None: "?"}
+PICKS_NOTICE = "照你的條件篩：近20日漲停過、由弱轉強、沒破前低、量縮、外資＋投信買超、位階不高。回測 2026/5/11～12/16：買進名單隔日平均 -0.18%、五日 -0.75%，和全部股票（-0.14%、-0.84%）差不多，目前看不出優勢；跌破防守價就出場。這是篩選工具，不是投資建議。"
 DEC = {"1": True, "0": False, "?": None}
 
 
@@ -161,6 +163,7 @@ class Engine:
             if st["provisional"] and not (st["inst_twse"] and st["inst_tpex"]) and i >= 2:
                 st["instPending"] = [self.days[i - 1], self.days[i - 2]]
         self._check_completeness(raw)
+        self._load_foreign(raw)
         # 處置
         self.disp_db = {"records": [], "covered": {}}
         if os.path.exists(DISPOSAL_FILE):
@@ -176,6 +179,42 @@ class Engine:
             with open(ATH_FILE, encoding="utf-8") as fh:
                 self.ath_base = json.load(fh).get("stocks", {})
         self._prep()
+
+    # ------------------------------------------------------------
+    def _load_foreign(self, raw):
+        """外資買賣超：每日檔投信報表的 fi 欄，或 data/foreign/ 回補檔。缺值 None，不補 0。"""
+        N = len(self.days)
+        self.fi, self.fi_ok = {}, [[False, False] for _ in range(N)]
+        last = [None, None]
+        for i, d in enumerate(raw):
+            p = os.path.join(FOREIGN_DIR, f"{self.days[i]}.json")
+            fb = {}
+            if os.path.exists(p):
+                with open(p, encoding="utf-8") as fh:
+                    fb = json.load(fh)
+            st = self.status[self.days[i]]
+            for m, k in enumerate(("inst_twse", "inst_tpex")):
+                part = d.get(k, {})
+                if part.get("ok") and "fi" in part:
+                    rows = part["fi"]
+                elif fb.get(k, {}).get("ok"):
+                    rows = fb[k]["rows"]
+                else:
+                    continue
+                self.fi_ok[i][m] = True
+                for code, v in rows.items():
+                    self.fi.setdefault(code, {})[i] = v
+                name = ("上市外資", "上櫃外資")[m]
+                if last[m] and len(rows) < last[m] * self.COVER_MIN[k]:
+                    st["short"].append(f"{name} {len(rows)}/{last[m]} 檔")
+                last[m] = len(rows)
+        # 暫行版：買進／出場名單的外資投信用前一交易日正式資料，該日必須齊全
+        for i, dd in enumerate(self.days):
+            st = self.status[dd]
+            if st["provisional"] and i > 0:
+                for m, name in ((0, "上市外資"), (1, "上櫃外資")):
+                    if not (self.inst_ok[i][m] and self.fi_ok[i][m]) and not self.fi_ok[i - 1][m]:
+                        st["short"].append(f"{fmtd(self.days[i - 1])} {name} 缺")
 
     # ------------------------------------------------------------
     def _prep(self):
@@ -443,7 +482,9 @@ class Engine:
         cov = self.disp_db.get("covered", {})
         picks, alerts, market, comment = self._picks(rows, date)
         return {
-            "picksNotice": "名單是收盤漲停股，收盤時可能買不到；回測隔天碰到漲停約3成，不是每檔都會漲停。",
+            "picksNotice": PICKS_NOTICE,
+            "buyRules": [{"k": k, "n": n, "d": d} for k, n, d in self.BUY_RULES],
+            "exitRules": [{"k": k, "n": n, "d": d} for k, n, d in self.EXIT_RULES],
             "picks": picks,
             "alerts": alerts,
             "market": market,
@@ -527,9 +568,60 @@ class Engine:
         st["round"] = lvl if (pc is not None and lvl > 0 and pc < lvl <= c) else None
         return st
 
+    # 買進名單「跌不下去」與出場名單「漲不上去」的規則（網頁逐條顯示，回測見 PR 說明）
+    BUY_RULES = [
+        ("lu20", "近20日漲停過", "前 20 個交易日內至少一天收盤漲停；今天收盤漲停的不列入（不追漲停）。"),
+        ("turn", "由弱轉強", "前 3 個交易日內曾收在 5 日均線下（拉回過），今天收盤站回 5 日均線、而且比昨天收盤高。"),
+        ("nolow", "沒破前低", "近 3 日最低價，高於再往前 10 個交易日的最低價（拉回沒有跌破前面的低點）。"),
+        ("vol", "量縮", "近 5 日平均成交量，低於 20 日平均量的 8 成（拉回時賣壓變小）。"),
+        ("chip", "外資投信買超", "外資＋投信合計買超（股數 > 0）。13:40 暫行版還沒有當天法人資料，用前一交易日正式資料，卡片上會寫日期。"),
+        ("pos", "位階不高", "收盤價在近 60 個交易日高低區間的 80% 以下（不買在相對高檔）。"),
+    ]
+    EXIT_RULES = [
+        ("lu20", "近20日漲停過", "前 20 個交易日內至少一天收盤漲停（近期強勢、可能還抱著的股票）。"),
+        ("weak", "由強轉弱", "今天收黑（比昨天收盤低），而且收盤跌破 5 日均線。"),
+        ("nohigh", "漲不上去", "近 3 日最高價，沒有超過再往前 10 個交易日的最高價（過不了前高）。"),
+        ("vol", "帶量", "今天成交量大於近 5 日平均量（有人在賣）。"),
+        ("chip", "外資投信賣超", "外資＋投信合計賣超（股數 < 0）；資料日期同買進名單。"),
+    ]
+    POS_MAX = 0.8
+    VOL_SHRINK = 0.8
+
+    def _chip(self, code, i, mkt):
+        """外資＋投信：當天兩者都公布就用當天，否則用前一交易日正式資料。回傳 (日期, 外資, 投信, 合計)。"""
+        m = 0 if mkt == "上市" else 1
+        for j in (i, i - 1):
+            if j >= 0 and self.inst_ok[j][m] and self.fi_ok[j][m]:
+                it = self.inst.get(code, {}).get(j)
+                fi = self.fi.get(code, {}).get(j)
+                tot = None if it is None or fi is None else it + fi
+                return self.days[j], fi, it, tot
+        return None, None, None, None
+
+    def _swing(self, code, i, mkt):
+        """買進／出場規則所需的價量數字；近 21 個交易日有缺 → None（未判定）。"""
+        bars, P = self.bars[code], self.pre[code]
+        if i < 23:
+            return None
+        win = [bars[j] for j in range(i - 22, i + 1)]
+        if any(b is None or None in (b[3], b[4], b[5]) for b in win):
+            return None
+        cl = [b[5] for b in win]; hi = [b[3] for b in win]; lo = [b[4] for b in win]; vo = [b[6] or 0 for b in win]
+        ma5 = lambda k: sum(cl[k - 4:k + 1]) / 5  # k = win 內索引
+        n = len(win) - 1
+        h60 = [bars[j][3] for j in range(max(0, i - 60), i + 1) if bars[j] and bars[j][3] is not None]
+        l60 = [bars[j][4] for j in range(max(0, i - 60), i + 1) if bars[j] and bars[j][4] is not None]
+        lim = P["lim"]
+        lu_days = [j for j in range(i - 20, i) if lim[j] is True]
+        lu_unknown = any(lim[j] is None for j in range(i - 20, i))
+        return dict(c=cl[n], cp=cl[n - 1], ma5=ma5(n), below5=any(cl[n - k] < ma5(n - k) for k in (1, 2, 3)),
+                    low3=min(lo[n - 2:]), lowPrev=min(lo[n - 12:n - 2]), high3=max(hi[n - 2:]), highPrev=max(hi[n - 12:n - 2]),
+                    v=vo[n], v5=sum(vo[n - 4:]) / 5, v20=sum(vo[n - 19:]) / 20,
+                    h60=max(h60), l60=min(l60), lu=lim[i], lu20n=len(lu_days),
+                    lu20d=self.days[lu_days[-1]] if lu_days else None, luUnknown=lu_unknown)
+
     def _picks(self, rows, date):
-        """強勢股觀察：以價格強弱為核心（漲停、收盤創新高、突破前高／整數關卡、連漲、逆勢不跌），
-        並列出強勢股轉弱的出場警示。規則固定、可重現。"""
+        """買在跌不下去、賣在漲不上去：技術面、籌碼面、大盤強弱、個股位階。規則固定、可重現。"""
         i = self.didx[date]
         traded = [r for r in rows if r["c"] is not None and r["chg"] is not None]
         up = sum(1 for r in traded if r["chg"] > 0)
@@ -537,64 +629,61 @@ class Engine:
         states = {r["code"]: self._price_state(r["code"], i) for r in traded}
         cnt = lambda key: sum(1 for s in states.values() if s and s.get(key))
         nh, nl, lu, ld = cnt("nh60"), cnt("nl60"), cnt("lu"), cnt("ld")
-        # 前一交易日的新高家數（比較市場熱度）
         nh_prev = sum(1 for code in self.bars if self._nh(code, i - 1)[0]) if i > 0 else None
         weak = down > up * 1.5
         strong_mkt = up > down * 1.5
         market = {"traded": len(traded), "up": up, "down": down, "flat": len(traded) - up - down,
                   "limitUp": lu, "limitDown": ld, "newHigh": nh, "newLow": nl, "newHighPrev": nh_prev,
                   "tone": "弱" if weak else "強" if strong_mkt else "中性"}
-        picks, alerts = [], []
-        bars_all = self.bars
+        picks, alerts, chip_days = [], [], set()
         for r in traded:
-            s = states.get(r["code"])
-            if not s or r["c"] < self.PICK_MIN_CLOSE or (r["v"] or 0) < self.PICK_MIN_LOTS * 1000:
+            if r["c"] < self.PICK_MIN_CLOSE or (r["v"] or 0) < self.PICK_MIN_LOTS * 1000:
                 continue
-            in_disp = r["disp"] and r["disp"]["start"] <= date <= r["disp"]["end"] and r["f"]["s7"] is not True
-            # ---- 出場警示（強勢股轉弱）／提醒 ----
-            warn, remind = [], []
-            if s["luPrev"] and r["chg"] < 0:
-                warn.append("漲停次日轉跌")
-            if s["upDays"] >= 3 and (s["gain3"] or 0) >= 15 and (r["vinc"] or 0) >= 100:
-                remind.append(f"連漲 {s['upDays']} 日後爆量（量增 {r['vinc']:.0f}%），僅提醒、不建議因此減碼")
-            if s["recentNH"] and s["breakLow5"]:
-                warn.append("近期創高後跌破前 5 日低點（支撐）")
-            if warn or remind:
-                alerts.append({"code": r["code"], "name": r["name"], "mkt": r["mkt"], "c": r["c"], "chg": r["chg"],
-                               "v": r["v"], "vinc": r["vinc"], "warn": warn, "remind": remind})
-            # ---- 今日選股：今天收盤漲停（排除一字漲停），隔天碰漲停就賣 ----
-            if not s["lu"]:
-                continue  # 處置股也列入，另標示「處置中」
-            b = bars_all[r["code"]][i]
-            if None not in (b[2], b[3], b[4], b[5]) and abs(b[2] - b[3]) < 1e-6 and abs(b[3] - b[4]) < 1e-6 and abs(b[4] - b[5]) < 1e-6:
-                continue  # 一字漲停（開=高=低=收）買不到
-            lu20n = r.get("lu20n") or 0
-            score, why = 3, ["收盤漲停"]
-            if s["luPrev"]:
-                score += 2; why.append("連2日漲停")
-            if lu20n >= 3:
-                score += 2; why.append(f"近20日漲停{lu20n}次")
-            prior_h = [bars_all[r["code"]][j][3] for j in range(max(0, i - 120), i)
-                       if bars_all[r["code"]][j] and bars_all[r["code"]][j][3] is not None]
-            if len(prior_h) >= 60 and r["c"] > max(prior_h):
-                score += 1; why.append("收盤高於前120日最高")
-            elif r["f"].get("c12") is True:
-                score += 1; why.append("創上市以來新高")
-            nxt = b[8] if (r["mkt"] == "上櫃" and b[8]) else calc_limit_up(r["c"])
-            nxt_txt = f"{nxt:,.2f}".rstrip("0").rstrip(".")
-            risk = []
-            if r["vinc"] is not None and r["vinc"] > 200:
-                risk.append(f"爆量（量增 {r['vinc']:.0f}%）")
-            picks.append({"code": r["code"], "name": r["name"], "mkt": r["mkt"], "c": r["c"], "chg": r["chg"],
-                          "v": r["v"], "vinc": r["vinc"], "score": score, "lu20n": lu20n, "why": why, "risk": risk,
-                          "nextLimit": nxt, "inDisp": bool(in_disp),
-                          "exit": f"隔天掛漲停價 {nxt_txt} 賣出；開盤後跌破開盤價1%就賣；都沒發生就收盤前賣。"})
-        picks.sort(key=lambda x: (-x["score"], -x["lu20n"], -x["c"]))
-        alerts.sort(key=lambda x: (-len(x["warn"]), x["chg"]))
-        picks, alerts = picks[:self.PICK_TOP], alerts[:self.ALERT_TOP]
-        # 入選名單決定後，畫面一律依收盤價由高到低排序
+            w = self._swing(r["code"], i, r["mkt"])
+            if not w:
+                continue
+            cday, fi, it, tot = self._chip(r["code"], i, r["mkt"])
+            rng = w["h60"] - w["l60"]
+            pos = (w["c"] - w["l60"]) / rng if rng > 0 else None
+            in_disp = bool(r["disp"] and r["disp"]["start"] <= date <= r["disp"]["end"] and r["f"]["s7"] is not True)
+            lu20 = True if w["lu20n"] else (None if w["luUnknown"] else False)
+            base = {"code": r["code"], "name": r["name"], "mkt": r["mkt"], "c": r["c"], "chg": r["chg"], "v": r["v"],
+                    "vinc": r["vinc"], "inDisp": in_disp, "lu20n": w["lu20n"], "lu20d": w["lu20d"],
+                    "ma5": round(w["ma5"], 2), "pos": None if pos is None else round(pos * 100, 1),
+                    "fi": fi, "it": it, "chip": tot, "chipDay": cday,
+                    "v5": w["v5"], "v20": w["v20"]}
+            # ---- 買進：跌不下去 ----
+            b = {"lu20": AND(lu20, w["lu"] is False),
+                 "turn": w["below5"] and w["c"] > w["ma5"] and w["c"] > w["cp"],
+                 "nolow": w["low3"] > w["lowPrev"],
+                 "vol": w["v5"] < w["v20"] * self.VOL_SHRINK,
+                 "chip": None if tot is None else tot > 0,
+                 "pos": None if pos is None else pos <= self.POS_MAX}
+            if all(v is True for v in b.values()):
+                chip_days.add(cday)
+                picks.append({**base, "stop": w["low3"], "lowPrev": w["lowPrev"],
+                              "why": [f"近20日漲停 {w['lu20n']} 次（最近 {fmtd(w['lu20d'])}）",
+                                      f"站回5日均線 {w['ma5']:,.2f}",
+                                      f"近3日低 {w['low3']:,.2f} > 前低 {w['lowPrev']:,.2f}",
+                                      f"5日均量 {w['v5'] / 1000:,.0f} 張 / 20日均量 {w['v20'] / 1000:,.0f} 張",
+                                      f"外資＋投信 {tot / 1000:+,.0f} 張（{fmtd(cday)}）",
+                                      f"位階 {pos * 100:.0f}%"]})
+            # ---- 出場：漲不上去 ----
+            x = {"lu20": lu20,
+                 "weak": w["c"] < w["cp"] and w["c"] < w["ma5"],
+                 "nohigh": w["high3"] <= w["highPrev"],
+                 "vol": w["v"] > w["v5"],
+                 "chip": None if tot is None else tot < 0}
+            if all(v is True for v in x.values()):
+                chip_days.add(cday)
+                alerts.append({**base, "highPrev": w["highPrev"],
+                               "warn": [f"跌破5日均線 {w['ma5']:,.2f}", f"近3日高 {w['high3']:,.2f} 沒過前高 {w['highPrev']:,.2f}",
+                                        f"量 {r['v'] / 1000:,.0f} 張 > 5日均量 {w['v5'] / 1000:,.0f} 張",
+                                        f"外資＋投信 {tot / 1000:+,.0f} 張（{fmtd(cday)}）"]})
+        # 畫面一律依收盤價由高到低排序
         picks.sort(key=lambda x: (-x["c"], x["code"]))
         alerts.sort(key=lambda x: (-x["c"], x["code"]))
+        market["chipDays"] = sorted(d for d in chip_days if d)
         # ---- 盤勢評語 ----
         tone = {"弱": "賣壓明顯、市場偏弱", "強": "買盤積極、市場偏強", "中性": "多空互見"}[market["tone"]]
         cm = [f"今日上漲 {up} 家、下跌 {down} 家，{tone}。收盤創 60 日新高 {nh} 檔、創新低 {nl} 檔；漲停 {lu} 檔、跌停 {ld} 檔。"]
@@ -602,22 +691,14 @@ class Engine:
             diff = nh - nh_prev
             cm.append(f"創新高家數較前一交易日{'增加' if diff > 0 else '減少' if diff < 0 else '持平'}"
                       f"{'' if diff == 0 else f' {abs(diff)} 檔'}（{nh_prev} → {nh}）。")
-        if nl > nh:
-            cm.append("新低多於新高，強勢股變少：只留仍會漲停、創新高的股票，其餘降低持股，不攤平。")
-        elif nh > nl and up >= down:
-            cm.append("強勢股增加：可從收盤創新高、漲停鎖住的個股中挑選，分散、小量布局。")
+        if weak:
+            cm.append("大盤偏弱：買進名單照列，但建議減少張數、嚴守防守價。")
+        elif strong_mkt:
+            cm.append("大盤偏強：買進名單可正常布局，仍以防守價控管。")
         else:
-            cm.append("盤勢拉鋸：以逆勢不跌、突破前高或整數關卡的個股為主要觀察對象。")
-        if picks:
-            cm.append(f"今日收盤漲停、符合條件的有 {len(picks)} 檔：" + "、".join(p["name"] for p in picks[:3]) + ("等。" if len(picks) > 3 else "。"))
-        else:
-            cm.append("今天沒有收盤漲停的100元以上股票")
-        n_warn = sum(1 for a in alerts if a["warn"])
-        n_rem = sum(1 for a in alerts if a["remind"] and not a["warn"])
-        if n_warn:
-            cm.append(f"另有 {n_warn} 檔強勢股出現轉弱訊號，若持有宜先減碼一半。")
-        if n_rem:
-            cm.append(f"另有 {n_rem} 檔連漲後爆量，僅提醒，不建議因此減碼。")
+            cm.append("大盤多空互見：買進名單小量布局。")
+        cm.append(f"買進（跌不下去）{len(picks)} 檔、出場（漲不上去）{len(alerts)} 檔。" if (picks or alerts)
+                  else "今天沒有符合買進或出場條件的100元以上股票。")
         return picks, alerts, market, cm
 
     def dates(self):
