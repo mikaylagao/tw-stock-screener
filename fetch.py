@@ -458,7 +458,7 @@ def has_foreign(d):
     return all("fi" in cur.get(k, {}) or fb.get(k, {}).get("ok") for k in ("inst_twse", "inst_tpex"))
 
 
-def backfill_foreign(limit=30):
+def backfill_foreign(limit=30, part=None):
     """為已存的官方交易日補抓外資買賣超，寫到 data/foreign/YYYYMMDD.json（不改動每日檔）。"""
     os.makedirs(FOREIGN_DIR, exist_ok=True)
     days = []
@@ -469,6 +469,9 @@ def backfill_foreign(limit=30):
             continue
         if not has_foreign(d):
             days.append(d)
+    if part:  # "k/n"：多台機器分工，各抓 1/n 的日期
+        k, n = map(int, part.split("/"))
+        days = [d for d in days if int(d) % n == k]
     days = days[-limit:] if limit else days
     log(f"== 外資回補：{len(days)} 天")
     shown = False
@@ -531,9 +534,10 @@ if __name__ == "__main__":
     ap.add_argument("--refetch")
     ap.add_argument("--provisional", action="store_true", help="收盤後即時行情暫行版（15:30以官方資料校正）")
     ap.add_argument("--backfill-foreign", type=int, default=None, help="補抓外資買賣超（天數，0=全部）")
+    ap.add_argument("--part", default=None, help="外資回補分工，例如 0/4")
     a = ap.parse_args()
     if a.backfill_foreign is not None:
-        backfill_foreign(a.backfill_foreign)
+        backfill_foreign(a.backfill_foreign, a.part)
     elif a.provisional:
         run_provisional()
     else:
