@@ -48,6 +48,7 @@ h1{font-size:27px;line-height:1.3;margin:0;font-weight:700}
 .pill .sep{color:var(--muted);margin:0 6px}
 .ok{color:var(--accent-dark)} .pend{color:var(--warn)} .bad{color:var(--up)}
 @media (prefers-color-scheme:dark){.ok{color:var(--accent)}}
+.errpill{background:var(--hl);color:var(--up);border:1.5px solid var(--up);border-radius:18px;padding:10px 16px;font-size:14px;font-weight:600;line-height:1.7;margin-top:10px;display:none}
 .warnpill{background:var(--warn-bg);color:var(--warn);border-radius:18px;padding:10px 16px;font-size:13px;line-height:1.7;margin-top:10px;display:none}
 #jobMsg{font-size:13px;color:var(--muted);margin-top:8px;min-height:0}
 #jobMsg:empty{display:none}
@@ -201,6 +202,7 @@ dialog ol{padding-left:20px;margin:6px 0 14px;line-height:1.8}
     </div>
   </div>
   <div class="pill" id="statusPill">載入中…</div>
+  <div class="errpill" id="errBox" role="alert"></div>
   <div class="warnpill" id="warnBox"></div>
   <div id="jobMsg"></div>
 </header>
@@ -334,6 +336,7 @@ const BASE_COLS = ["name","mkt","c","chg","ma5","ma5p","o","h","hp","vol","volp"
 
 // ---------- 狀態 ----------
 let DATA = null, cur = "picks", LIST = [], shown = 0, STATIC = false, deferredPrompt = null, GEN = "";
+let LASTFETCH = null, LATEST = null;  // 最近一次暫行版結果、最新交易日（判斷「今天資料不完整未發布」）
 const PAGE = 40;
 const mq = window.matchMedia("(max-width:640px)");
 const store = {
@@ -536,16 +539,26 @@ function statusBar(){
   const sep = '<span class="sep">｜</span>';
   $("#statusPill").innerHTML = [
     `資料日期 <b>${fmtD(DATA.date)}</b>${s.provisional?`（<b class="pend">${PROV_LABEL}</b>，行情時間 ${esc(s.asOf||"")}）`:"（官方收盤）"}，比較 ${fmtD(DATA.prevDate)}`,
-    `上市 ${ic(s.twse)} 上櫃 ${ic(s.tpex)} 投信 ${s.instPending?`<b class="pend">待更新</b>（採 ${fmtD(s.instPending[0])}、${fmtD(s.instPending[1])} 正式報表）`:ic(s.inst_twse && s.inst_tpex)} 處置公告 ${dispOk?'<b class="ok">✓</b>':'<b class="pend">待核對</b>'}`,
+    `上市 ${ic(s.twse)}${s.cover?.twse?.[0] ? ` ${s.cover.twse[0]} 檔` : ""} 上櫃 ${ic(s.tpex)}${s.cover?.tpex?.[0] ? ` ${s.cover.tpex[0]} 檔` : ""} 投信 ${s.instPending?`<b class="pend">待更新</b>（採 ${fmtD(s.instPending[0])}、${fmtD(s.instPending[1])} 正式報表）`:ic(s.inst_twse && s.inst_tpex)} 處置公告 ${dispOk?'<b class="ok">✓</b>':'<b class="pend">待核對</b>'}`,
     `MACD 歷史起點 ${fmtD(DATA.historyStart)}（${DATA.historyCount} 個交易日）`,
     `來源：臺灣證券交易所、證券櫃檯買賣中心`,
   ].join(sep);
+  // 紅字：資料不完整（會影響下單判斷）
+  const errs = [], sh = s.short || [];
+  const LF = LASTFETCH;
+  if (LF && !LF.published && LF.date > DATA.date && DATA.date === LATEST){
+    const dt = LF.detail || {}, f = (k, n) => dt[k] ? `${n} ${dt[k].n}/${dt[k].expected} 檔` : "";
+    errs.push(`${fmtD(LF.date)} 收盤資料抓取不完整（${[f("twse","上市"), f("tpex","上櫃")].filter(Boolean).join("、")}），今天的結果尚未發布。下方是 ${fmtD(DATA.date)} 的結果，不是今天的。`);
+  }
+  if (!s.twse || !s.tpex) errs.push(`資料不完整：本日${!s.twse?"上市":""}${!s.twse&&!s.tpex?"、":""}${!s.tpex?"上櫃":""}行情缺，結果只涵蓋已載入的市場。`);
+  if (sh.length) errs.push(`資料不完整：${sh.join("、")}。篩選結果可能漏股，請勿直接作為下單依據。`);
+  if (!s.provisional && (!(s.inst_twse && s.inst_tpex) || (DATA.prevStatus && (!ps.inst_twse || !ps.inst_tpex)))) errs.push("資料不完整：投信資料（今日或前一交易日）有缺，投信相關條件於缺漏市場顯示為未判定。");
+  if (!dispOk) errs.push("資料不完整：處置公告尚未涵蓋至本日，「下一交易日出關」與處置中標示待核對。");
+  $("#errBox").style.display = errs.length ? "block" : "none";
+  $("#errBox").innerHTML = errs.map(x => "⚠ " + x).join("<br>");
   const warns = [];
   if (s.provisional) warns.push(`${PROV_LABEL}（行情時間 ${esc(s.asOf||"")}）。`
     + (s.instPending ? `投信今日報表尚未公布，暫以 ${fmtD(s.instPending[0])}、${fmtD(s.instPending[1])} 正式投信報表計算，待更新。` : ""));
-  if (!s.twse || !s.tpex) warns.push(`本日${!s.twse?"上市":""}${!s.twse&&!s.tpex?"、":""}${!s.tpex?"上櫃":""}行情待補，結果僅涵蓋已載入市場，不代表另一市場無符合個股。`);
-  if (!s.provisional && (!(s.inst_twse && s.inst_tpex) || (DATA.prevStatus && (!ps.inst_twse || !ps.inst_tpex)))) warns.push("投信資料（今日或前一交易日）有缺，投信相關條件於缺漏市場顯示為未判定。");
-  if (!dispOk) warns.push("處置公告尚未涵蓋至本日，「下一交易日出關」結果待核對。");
   if (DATA.historyCount < 120) warns.push(`歷史資料僅 ${DATA.historyCount} 個交易日，MACD 需至少 120 筆，相關策略將顯示未判定。`);
   $("#warnBox").style.display = warns.length ? "block" : "none";
   $("#warnBox").innerHTML = warns.join("<br>");
@@ -562,10 +575,12 @@ async function loadDates(keep){
   const sel = $("#date"), prev = sel.value;
   sel.innerHTML = j.dates.map((d,i)=>{
     const part = !(d.twse && d.tpex && d.inst_twse && d.inst_tpex);
-    return `<option value="${d.date}">${fmtD(d.date)}${i===0?"（最新）":""}${d.provisional?"（暫行）":part?"（部分）":""}</option>`;
+    const bad = (d.short || []).length || !(d.twse && d.tpex);
+    return `<option value="${d.date}">${fmtD(d.date)}${i===0?"（最新）":""}${bad?"（不完整）":d.provisional?"（暫行）":part?"（部分）":""}</option>`;
   }).join("");
   if (keep && prev && j.dates.some(d=>d.date===prev)) sel.value = prev;
   if (STATIC) GEN = j.generatedAt || "";
+  LASTFETCH = j.lastFetch || null; LATEST = j.dates.length ? j.dates[0].date : null;
   if (STATIC){ $("#jobMsg").textContent = j.generatedAt ? `資料更新於 ${j.generatedAt}；交易日 13:31 起發布收盤後即時行情暫行版、15:30 以官方資料校正，之後自動補齊投信與處置。` : ""; return j.dates.length; }
   $("#btnUpdate").textContent = "更新資料";
   showJob(j.job);

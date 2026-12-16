@@ -265,6 +265,7 @@ def fetch_day(d, force=False):
 
 
 # ---------------- 收盤後即時行情暫行版，15:30以官方資料校正（證交所基本市況報導即時行情）----------------
+FETCH_STATUS_FILE = os.path.join(os.path.dirname(DAILY), "fetch_status.json")  # 最近一次暫行版結果
 OFFICIAL_EARLIEST = "1350"   # 官方收盤行情最早約 14:00 公布；此前不浪費時間嘗試
 PROV_DISPOSAL_DAYS = 10      # 暫行版只補最近 10 天處置公告（單一區段，2 次請求）；完整 45 天由官方版更新
 
@@ -279,47 +280,99 @@ def _latest_official_codes():
 
 MIS_WORKERS = 4   # 即時行情同時請求數（原為逐批循序，每批後再睡 1 秒）
 MIS_GAP = 0.2     # 同一執行緒兩批之間的間隔
+MIS_RETRY_ROUNDS = 6     # 失敗或短少的批次，改為逐批循序重試的輪數
+MIS_RETRY_GAP = 1.0      # 循序重試時，每批之間的間隔（秒）
+MIS_BACKOFF = 2.0        # 第 n 輪重試前先等 n × 2 秒（被限流時讓伺服器喘口氣）
+MIS_DEADLINE = 120       # 即時行情單一市場最多花幾秒（含重試）；兩市場最壞約 4 分鐘，13:30:10 開抓仍在 13:40 前結束
+MIS_MIN_COVERAGE = 0.99  # 抓到的檔數低於名單 99% 視為不完整，不寫入（歷來官方日間檔數變動都在 0.3% 內）
+
+
+def _mis_request(url):
+    req = urllib.request.Request(url, headers={**UA, "Referer": "https://mis.twse.com.tw/stock/index.jsp"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read(5_000_000).decode("utf-8", "replace"))
 
 
 def _mis_batch(ex, batch_codes):
+    """單次請求一批代號；失敗回傳 None（由 fetch_mis 決定何時、如何重試）。"""
     batch = "|".join(f"{ex}_{c}.tw" for c in batch_codes)
     url = f"https://mis.twse.com.tw/stock/api/getStockInfo.jsp?json=1&delay=0&ex_ch={batch}"
-    j = None
-    for attempt in range(3):
-        try:
-            req = urllib.request.Request(url, headers={**UA, "Referer": "https://mis.twse.com.tw/stock/index.jsp"})
-            with urllib.request.urlopen(req, timeout=30) as r:
-                j = json.loads(r.read(5_000_000).decode("utf-8", "replace"))
-            break
-        except Exception as e:
-            log(f"  ! mis 重試 {attempt + 1}: {e!r}")
-            time.sleep(3)
-    time.sleep(MIS_GAP)
-    return j
+    try:
+        j = _mis_request(url)
+        if not isinstance(j, dict) or not isinstance(j.get("msgArray"), list):
+            raise ValueError(f"回應格式不符：{str(j)[:80]}")
+        return j
+    except Exception as e:
+        log(f"  ! mis {ex} 批次（{batch_codes[0]}…，{len(batch_codes)} 檔）失敗: {e!r}")
+        return None
+
+
+def _mis_row(m):
+    z = num(m.get("z"))
+    if z is None and isinstance(m.get("trade"), dict):
+        z = num(m["trade"].get("z"))
+    y, v = num(m.get("y")), num(m.get("v"))
+    return [m.get("n", "").strip(), num(m.get("o")), num(m.get("h")), num(m.get("l")), z,
+            v * 1000 if v is not None else None,
+            round(z - y, 4) if (z is not None and y is not None) else None, None, num(m.get("u"))]
 
 
 def fetch_mis(d, codes, ex):
-    """回傳暫行版行情。收盤價取最後成交價（z，若無則取最近一筆成交 trade.z）。"""
+    """回傳暫行版行情。收盤價取最後成交價（z，若無則取最近一筆成交 trade.z）。
+
+    第一輪並行抓取（正常情況約數秒完成）；請求失敗、或回傳檔數短少的代號，
+    改為逐批循序、逐輪拉長等待再抓，直到補齊、用完輪數或超過時限。
+    最後檢查覆蓋率：低於 MIS_MIN_COVERAGE 回傳 ok=False（partial=True），不當成完整資料。
+    """
     from concurrent.futures import ThreadPoolExecutor
-    rows, as_of = {}, ""
-    chunks = [codes[k:k + 100] for k in range(0, len(codes), 100)]
-    with ThreadPoolExecutor(max_workers=MIS_WORKERS) as pool:
-        results = list(pool.map(lambda c: _mis_batch(ex, c), chunks))  # 依批次順序回傳，結果與循序相同
-    for j in results:
+    t0 = time.time()
+    rows, seen, as_of = {}, set(), ""
+
+    def absorb(j):
+        nonlocal as_of
         for m in (j or {}).get("msgArray", []):
-            if m.get("d") != d or not m.get("c"):
+            c = m.get("c")
+            if c:
+                seen.add(c)
+            if m.get("d") != d or not c:
                 continue  # 非當日資料（休市或尚未開盤）
-            z = num(m.get("z"))
-            if z is None and isinstance(m.get("trade"), dict):
-                z = num(m["trade"].get("z"))
-            y, v = num(m.get("y")), num(m.get("v"))
-            rows[m["c"]] = [m.get("n", "").strip(), num(m.get("o")), num(m.get("h")), num(m.get("l")), z,
-                            v * 1000 if v is not None else None,
-                            round(z - y, 4) if (z is not None and y is not None) else None, None, num(m.get("u"))]
+            rows[c] = _mis_row(m)
             as_of = max(as_of, m.get("t") or "")
+
+    chunks = [codes[k:k + 100] for k in range(0, len(codes), 100)]
+
+    def first(c):
+        j = _mis_batch(ex, c)
+        time.sleep(MIS_GAP)
+        return j
+
+    with ThreadPoolExecutor(max_workers=MIS_WORKERS) as pool:
+        for j in pool.map(first, chunks):  # 依批次順序回傳，結果與循序相同
+            absorb(j)
+
+    for rnd in range(1, MIS_RETRY_ROUNDS + 1):
+        missing = [c for c in codes if c not in seen]  # 沒被回傳過的代號（請求失敗或回應短少）
+        if not missing:
+            break
+        if time.time() - t0 + MIS_BACKOFF * rnd > MIS_DEADLINE:
+            log(f"  ! mis {ex} 已達時限 {MIS_DEADLINE} 秒，停止重試")
+            break
+        log(f"  mis {ex} 第 {rnd} 輪補抓：缺 {len(missing)} 檔，先等 {MIS_BACKOFF * rnd:.0f} 秒")
+        time.sleep(MIS_BACKOFF * rnd)
+        for k in range(0, len(missing), 100):  # 逐批循序，避免再次被限流
+            if time.time() - t0 > MIS_DEADLINE:
+                break
+            absorb(_mis_batch(ex, missing[k:k + 100]))
+            time.sleep(MIS_RETRY_GAP)
+
     if not rows:
         return {"ok": False, "nodata": True, "err": "即時行情無當日資料"}
-    return {"ok": True, "provisional": True, "asOf": as_of, "rows": rows,
+    cover = len(rows) / len(codes) if codes else 1.0
+    info = f"{len(rows)}/{len(codes)} 檔（{cover:.0%}），耗時 {time.time() - t0:.0f} 秒"
+    if cover < MIS_MIN_COVERAGE:
+        return {"ok": False, "partial": True, "count": len(rows),
+                "err": f"即時行情不完整：只抓到 {info}，不寫入"}
+    return {"ok": True, "provisional": True, "asOf": as_of, "rows": rows, "coverage": round(cover, 4),
             "fetchedAt": dt.datetime.now().isoformat(timespec="seconds")}
 
 
@@ -338,19 +391,38 @@ def run_provisional():
     if cur.get("holiday"):
         log("休市"); return
     changed = False
+    detail = {}
     for key, ex in (("twse", "tse"), ("tpex", "otc")):
         if _official_ok(cur.get(key, {})):
             log(f"  {key} 已有官方資料"); continue
         res = fetch_mis(d, codes[key], ex)
+        detail[key] = {"ok": bool(res.get("ok")), "n": len(res.get("rows", {})) or res.get("count", 0),
+                       "expected": len(codes[key])}
         log(f"  {key} 即時快照: {'OK ' + str(len(res['rows'])) + ' 檔，資料時間 ' + res['asOf'] if res.get('ok') else res.get('err')}")
+        if not res.get("ok"):
+            # 不完整的快照不寫入，以免篩選結果漏股；GitHub 執行紀錄顯示警告
+            print(f"::warning::暫行版 {key} {res.get('err')}", flush=True)
+        old = cur.get(key, {})
+        if res.get("ok") and old.get("provisional") and len(old.get("rows", {})) > len(res["rows"]):
+            log(f"  {key} 既有暫行版檔數較多（{len(old['rows'])}），保留既有資料")
+            continue
         if res.get("ok"):
             cur[key] = res; changed = True
+    if changed and not all(cur.get(k, {}).get("ok") for k in ("twse", "tpex")):
+        # 只有一個市場完整時不寫入，避免網站只列出半個市場
+        print("::warning::暫行版只有一個市場完整，今天的暫行版不寫入", flush=True)
+        changed = False
     if changed:
         for k, _ in PARTS:
             cur.setdefault(k, {"ok": False, "err": "尚未公布"})
         cur["fetchedAt"] = dt.datetime.now().isoformat(timespec="seconds")
         with open(day_path(d), "w", encoding="utf-8") as fh:
             json.dump(cur, fh, ensure_ascii=False, separators=(",", ":"))
+    # 記錄這次暫行版的結果；沒寫入時網站會以紅字說明「今天資料不完整、尚未發布」
+    published = all(cur.get(k, {}).get("ok") for k in ("twse", "tpex"))
+    with open(FETCH_STATUS_FILE, "w", encoding="utf-8") as fh:
+        json.dump({"date": d, "at": dt.datetime.now().isoformat(timespec="seconds"),
+                   "published": published, "detail": detail}, fh, ensure_ascii=False)
     update_disposal((dt.date.today() - dt.timedelta(days=PROV_DISPOSAL_DAYS)).strftime("%Y%m%d"), d)
 
 
