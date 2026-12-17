@@ -6,7 +6,8 @@
 <title>Star Trader 星際操盤</title>
 <meta name="claude:search" content="用遊戲方式學台股的模擬交易 App：藏寶圖關卡、52 關超級新手課程與小測驗，教股票是什麼、一張 1,000 股、K 線與指標、ETF 存股與退休。用虛擬幣下單買賣真實台股，價格跟著每日收盤更新，有手續費、證交稅與漲跌停規則，盈虧換算成夢想清單上的東西。明亮活潑的動漫冒險風，有會進化的夥伴和鸚鵡船長導師。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&family=Baloo+2:wght@600;800&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chiron+GoRound+TC:wght@500;700;900&family=Noto+Sans+TC:wght@500;700&family=Rubik:wght@600;700;800;900&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light;
 --ink:#1d2540;--mute:#5d6787;--line:#d7deef;--panel:#fff;--soft:#eef4ff;
@@ -202,6 +203,100 @@ svg text{font-family:inherit}
 .eq{display:flex;align-items:center;gap:12px}
 .eq .art{width:84px;height:84px;flex:none;border-radius:18px;border:3px solid var(--ink);display:grid;place-items:center;font-size:48px;background:var(--rb)}
 .eq .x{font-family:var(--num);font-size:30px;font-weight:800;line-height:1}
+/* ===== 3D 手遊質感 ===== */
+:root{--sh:0 5px 0 var(--ink),0 14px 22px rgba(29,37,64,.22)}
+html{background:#7fc8f5}
+body{background:radial-gradient(130px 60px at 12% 8%,rgba(255,255,255,.95) 60%,transparent 62%),radial-gradient(170px 70px at 82% 14%,rgba(255,255,255,.9) 58%,transparent 60%),radial-gradient(900px 500px at 50% -10%,#bfe9ff 0,transparent 70%),linear-gradient(180deg,#6cc4f7 0,#b9e6ff 360px,#fff1cc 900px);background-attachment:fixed}
+.ttl{text-shadow:0 4px 0 var(--ink),0 10px 18px rgba(29,37,64,.35)}
+/* 立體按鈕：上亮下暗、底部厚度、按下會壓下去 */
+.btn,.btny,.btng,.btnr,.btn2,.opt,.tabs button{position:relative;background-image:linear-gradient(180deg,rgba(255,255,255,.55) 0,rgba(255,255,255,.18) 46%,rgba(0,0,0,.05) 54%,rgba(0,0,0,.16));
+ box-shadow:inset 0 2px 0 rgba(255,255,255,.7),inset 0 -4px 0 rgba(0,0,0,.18),0 5px 0 var(--ink),0 10px 16px rgba(29,37,64,.25)}
+.btn,.btng,.btnr{text-shadow:0 2px 0 rgba(29,37,64,.35)}
+.btny{background-color:#ffcf3d}
+.btn:active,.btny:active,.btng:active,.btnr:active,.btn2:active,.opt:active{transform:translateY(4px);box-shadow:inset 0 2px 0 rgba(255,255,255,.6),inset 0 -2px 0 rgba(0,0,0,.18),0 1px 0 var(--ink),0 3px 6px rgba(29,37,64,.2)}
+.tabs button{box-shadow:inset 0 2px 0 rgba(255,255,255,.7),inset 0 -3px 0 rgba(0,0,0,.12),0 3px 0 var(--ink)}
+.tabs button.on{background-color:var(--sky)}
+/* 立體卡片：頂部打光、底部陰影、懸浮感 */
+.card,.pcard,.slide,.gift,.modal .box,.item,.lv,.kpi{box-shadow:inset 0 2px 0 #fff,inset 0 -4px 0 rgba(29,37,64,.07),0 5px 0 var(--ink),0 16px 26px rgba(29,37,64,.18)}
+.card,.slide,.gift,.modal .box{background:linear-gradient(180deg,#fff 0,#fff 70%,#f3f7ff)}
+.pcard{background:radial-gradient(120% 90% at 85% 0,#fff8d8 0,transparent 60%),linear-gradient(160deg,#fff 50%,#ffe9a8)}
+.kpi{background:linear-gradient(180deg,#fff,#f2f6ff)}
+.lv{background:linear-gradient(180deg,#fff,#f5f8ff)}
+.lv .ic,.eq .art,.item .art{box-shadow:inset 0 3px 0 rgba(255,255,255,.6),inset 0 -5px 0 rgba(0,0,0,.14),0 3px 0 var(--ink)}
+.pal{background:radial-gradient(circle at 50% 78%,#e9f8ff 0,#9fd8ff 32%,#4f97ea 70%,#3557c4 100%);box-shadow:inset 0 3px 0 rgba(255,255,255,.8),inset 0 -6px 0 rgba(160,90,0,.25),0 4px 0 var(--ink),0 10px 16px rgba(29,37,64,.25);overflow:visible}
+.zone button{box-shadow:inset 0 2px 0 #fff,inset 0 -5px 0 rgba(29,37,64,.08),0 5px 0 var(--ink),0 14px 22px rgba(29,37,64,.2);overflow:visible}
+.zone .zl{background:radial-gradient(90% 80% at 100% 100%,#8fdcff 0,transparent 70%),linear-gradient(160deg,#d6f3ff,#fff)}
+.zone .zt{background:radial-gradient(90% 80% at 100% 100%,#ffb1b1 0,transparent 70%),linear-gradient(160deg,#ffe0e0,#fff)}
+.zone button:active{transform:translateY(4px);box-shadow:inset 0 2px 0 #fff,0 1px 0 var(--ink),0 4px 8px rgba(29,37,64,.2)}
+nav{box-shadow:inset 0 2px 0 #fff,0 5px 0 var(--ink),0 14px 26px rgba(29,37,64,.3);background:linear-gradient(180deg,#fff,#eef3ff)}
+nav button.on{background:radial-gradient(80% 90% at 50% 100%,#ffd75e,#fff3c4 70%)}
+nav button.on .ni{transform:scale(1.2) translateY(-2px);filter:drop-shadow(0 3px 0 rgba(29,37,64,.35))}
+.xpbar i{background:linear-gradient(180deg,rgba(255,255,255,.55),rgba(255,255,255,0) 50%),linear-gradient(90deg,var(--sun),var(--coral))}
+.chip,.rk,.streak{box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 2px 0 var(--ink)}
+.cover{box-shadow:inset 0 2px 0 rgba(255,255,255,.5),inset 0 -40px 60px rgba(0,0,0,.12),0 5px 0 var(--ink),0 16px 26px rgba(29,37,64,.25);overflow:visible}
+.cover:after{content:"";position:absolute;inset:0;border-radius:21px;background:linear-gradient(160deg,rgba(255,255,255,.35),transparent 40%);pointer-events:none}
+/* 藏寶圖：立體島嶼關卡 */
+.map{background:radial-gradient(120% 70% at 50% 0,#fff8e1 0,transparent 60%),linear-gradient(180deg,#ffe9b0,#f6cf7d);box-shadow:inset 0 0 0 6px rgba(255,255,255,.35),inset 0 -30px 60px rgba(150,90,10,.18),0 5px 0 var(--ink),0 16px 26px rgba(29,37,64,.22)}
+.isl:before{content:"";position:absolute;top:calc(50% + 14px);width:96px;height:34px;border-radius:50%;background:radial-gradient(ellipse at 50% 30%,#a6eb7c 0,#5cbf45 55%,#3b8f2e 100%);border:3px solid var(--ink);box-shadow:0 5px 0 #c28a3a,0 5px 0 3px var(--ink),0 12px 14px rgba(29,37,64,.3);z-index:0}
+.isl.l:before{left:-1px}.isl.r:before{right:-1px}
+.isl.lock:before{background:radial-gradient(ellipse at 50% 30%,#e6e9f0,#b9bfcc 70%);box-shadow:0 5px 0 #9aa0ad,0 5px 0 3px var(--ink)}
+.isl .node{position:relative;z-index:1;background:radial-gradient(circle at 34% 26%,rgba(255,255,255,.95) 0 9%,rgba(255,255,255,0) 30%),radial-gradient(circle at 50% 42%,var(--c1) 0 52%,color-mix(in srgb,var(--c1),#000 28%) 100%);
+ box-shadow:inset 0 -7px 0 rgba(0,0,0,.2),inset 0 3px 0 rgba(255,255,255,.55),0 5px 0 var(--ink),0 12px 12px rgba(29,37,64,.3);text-shadow:0 3px 0 rgba(29,37,64,.25)}
+.isl.lock .node{background:radial-gradient(circle at 34% 26%,#fff 0 9%,transparent 30%),radial-gradient(circle at 50% 42%,#e3e6ee 0 50%,#a9afbd 100%)}
+.isl:active .node{transform:translateY(3px)}
+.isl .flag{z-index:2}
+/* 3D 角色：會轉、會呼吸漂浮 */
+.toy{display:inline-block;position:relative;aspect-ratio:600/560;vertical-align:bottom;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.toy[data-ch=captain]{aspect-ratio:446/560}.toy[data-ch=partner1]{aspect-ratio:625/560}
+.toy .tb{position:absolute;inset:0;transform-origin:50% 100%;animation:breathe 3.2s ease-in-out infinite}
+.toy .tb img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:50% 100%;opacity:0;pointer-events:none;-webkit-user-drag:none;filter:drop-shadow(0 6px 8px rgba(29,37,64,.28))}
+.toy .tb img.on{opacity:1}
+.toy .tb.mir img{transform:scaleX(-1)}
+.toy .tsh{position:absolute;left:22%;right:22%;bottom:-3%;height:9%;border-radius:50%;background:radial-gradient(ellipse,rgba(29,37,64,.38),rgba(29,37,64,0) 70%);animation:tshadow 3.2s ease-in-out infinite;z-index:-1}
+.toy.hop .tb{animation:hop .55s cubic-bezier(.3,1.6,.5,1)}
+.toy.cheer .tb{animation:cheer 1.1s ease-in-out infinite}
+.toy.spin .tb{animation:spinpop .6s ease-out}
+@keyframes breathe{0%,100%{transform:translateY(0) scale(1,1)}50%{transform:translateY(-4%) scale(1.012,.992)}}
+@keyframes tshadow{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.82);opacity:.7}}
+@keyframes hop{0%{transform:translateY(0) scale(1.08,.9)}40%{transform:translateY(-14%) scale(.95,1.06)}100%{transform:none}}
+@keyframes cheer{0%,100%{transform:translateY(0) scale(1.04,.96)}45%{transform:translateY(-12%) scale(.97,1.04)}}
+@keyframes spinpop{0%{transform:scale(1)}30%{transform:scale(1.05,.96) translateY(-3%)}100%{transform:none}}
+.splash .toy{position:absolute;bottom:0}
+.splash .toy:nth-child(2){animation-delay:-1.6s}
+.pal .toy{position:absolute;left:-14%;right:-14%;bottom:4%;height:118%;aspect-ratio:auto;z-index:2}
+.pal .toy .tsh{bottom:-2%}
+.lv.lock{box-shadow:none}
+.pal.bob{animation:none}
+.say .toy{width:58px;height:72px;flex:none;aspect-ratio:auto}
+.say .toy .tsh{display:none}
+.zone .toy{position:absolute;right:-8px;bottom:-4px;width:92px;height:96px;aspect-ratio:auto;z-index:1}
+.zone .zs{padding-right:60px}
+.cover .toy{position:absolute;right:8px;bottom:0;height:138px;z-index:1}
+.cover .toy .tsh{bottom:0}
+.t3hint{display:block;font-size:12px;font-weight:900;color:var(--mute);margin-top:2px}
+@media(prefers-reduced-motion:reduce){.toy .tb,.toy .tsh{animation:none!important}}
+
+/* ===== 字體：圓體遊戲標題＋Rubik 數字，取消黑色描邊 ===== */
+:root{--num:"Rubik","Chiron GoRound TC","Noto Sans TC",sans-serif;--disp:"Rubik","Chiron GoRound TC","Noto Sans TC",sans-serif;--hd:"Chiron GoRound TC","Noto Sans TC",sans-serif}
+h1,h2,h3,.pname,.card h2,.modal h2,.zone b,.lv b,.lesson h3,.sheet .head h2{font-family:var(--disp);font-weight:900;letter-spacing:.02em}
+button,.btn,.btny,.btng,.btnr,.btn2,.opt,.tabs button,nav button{font-family:var(--disp);letter-spacing:.04em}
+.btn,.btng,.btnr{text-shadow:0 1px 0 rgba(10,40,90,.35),0 2px 6px rgba(10,40,90,.18)}
+nav button{font-weight:700}
+.lab,.kpi span,.mute,.small{font-family:var(--hd);font-weight:700;letter-spacing:.03em}
+.big,.kpi b,.gift b,.it .r b,.calc b,.num{font-family:var(--num);font-weight:700;letter-spacing:-.005em}
+.pname{font-weight:800}
+.gift b{font-size:clamp(28px,9vw,40px);white-space:nowrap}
+/* 標題：白字＋藍色立體厚度（像手遊 LOGO），不用黑框 */
+.ttl{font-family:var(--disp);font-weight:800;color:#fff;-webkit-text-stroke:0;letter-spacing:.015em;line-height:1.1;
+ text-shadow:0 0 1.5px rgba(16,58,117,.85),0 2px 0 #3a92e2,0 3px 0 #2a7fd4,0 4px 0 #2370c4,0 5px 0 #1d62b3,0 6px 0 #18539e,0 7px 0 #134486,0 8px 0 #103a75,0 12px 10px rgba(12,40,96,.35),0 20px 26px rgba(12,40,96,.22)}
+.reg .ttl{letter-spacing:.02em}
+.cover h2{-webkit-text-stroke:0;font-family:var(--disp);text-shadow:0 2px 0 rgba(0,0,0,.22),0 4px 14px rgba(0,0,0,.28)}
+.fx .t{-webkit-text-stroke:0;font-weight:900;text-shadow:0 2px 0 #ffe9a3,0 4px 0 #f2a91f,0 6px 0 #d1820c,0 9px 0 #a8610a,0 16px 22px rgba(80,40,0,.4)}
+/* 小標籤：實心漸層膠囊，不用黑框 */
+.rk,.chip,.streak{border:0;font-family:var(--hd);font-weight:700;letter-spacing:.04em;padding:3px 12px}
+.rk{background:linear-gradient(180deg,#a78bfa,#7c4ddb);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -2px 0 rgba(60,20,140,.35),0 3px 8px rgba(91,48,190,.35);text-shadow:0 1px 0 rgba(60,20,140,.45)}
+.streak{background:linear-gradient(180deg,#fff,#fff1e3);color:#9a4b0b;box-shadow:inset 0 1px 0 #fff,0 0 0 1.5px rgba(232,154,0,.35),0 3px 8px rgba(160,90,10,.18)}
+.chip{background:linear-gradient(180deg,#fff,#eaf2ff);color:var(--ink);box-shadow:inset 0 1px 0 #fff,0 0 0 1.5px rgba(29,37,64,.12),0 2px 6px rgba(29,37,64,.12)}
 </style>
 </head>
 <body>
@@ -225,7 +320,28 @@ const pct = n => { if(n==null||!isFinite(n)) return '—'; if(Math.abs(n)<0.0000
 const cls = n => n>0?'up':n<0?'dn':'';
 const r2 = x => Math.round(x*100)/100;
 const dlabel = d => d ? `${+d.slice(4,6)}/${+d.slice(6,8)}` : '';
-const img = (k, c='', st='') => `<img src="img/${k}.webp" alt="" class="${c}" style="${st}" loading="lazy" onerror="this.style.visibility='hidden'">`;
+const img0 = (k, c='', st='') => `<img src="img/${k}.webp" alt="" class="${c}" style="${st}" loading="lazy" onerror="this.style.visibility='hidden'">`;
+// 3D 角色：正面、斜面、側面、背面四張 3D 渲染圖（Google Flow），左右翻面湊成 6 格轉一圈
+const T3 = {captain:'captain',captain2:'captain',captain3:'captain',partner1:'partner1',partner2:'partner2',partner3:'partner3'};
+const toy = (k, c='', st='') => { const ch=T3[k];
+  return `<span class="toy ${c.replace(/\bbob\b/,'')} ${k==='captain3'?'cheer':''}" data-ch="${ch}" style="${st.replace(/width:auto;?/,'')}"><i class="tsh"></i><span class="tb">${[0,1,2,3].map(i=>`<img src="img/3d/${ch}_${i}.webp" alt="" class="f${i}${i?'':' on'}" draggable="false" decoding="async">`).join('')}</span></span>`; };
+const img = (k, c='', st='') => T3[k] ? toy(k,c,st) : img0(k,c,st);
+const SEQ = [[0,0],[1,0],[2,0],[3,0],[2,1],[1,1]];
+function tframe(t,k){ k=((k%6)+6)%6; t._k=k; const [f,m]=SEQ[k], tb=t.querySelector('.tb'); if(!tb) return;
+  tb.classList.toggle('mir',!!m); for(const im of tb.children) im.classList.toggle('on', im.classList.contains('f'+f)); }
+function tspin(t,dir=1){ if(t._sp) return; t._sp=1; let n=0; t.classList.remove('spin'); void t.offsetWidth; t.classList.add('spin');
+  const step=()=>{ tframe(t,(t._k||0)+dir); if(++n<6) setTimeout(step,80); else { t._sp=0; setTimeout(()=>t.classList.remove('spin'),300); } }; step(); }
+function tpeek(t){ if(t._sp) return; t._sp=1; const d=Math.random()<.5?1:-1; tframe(t,d); setTimeout(()=>{ tframe(t,0); t._sp=0; },1100+Math.random()*600); }
+const RM = matchMedia('(prefers-reduced-motion: reduce)');
+setInterval(()=>{ if(document.hidden||RM.matches) return;
+  const vis=[...document.querySelectorAll('.toy')].filter(t=>{ if(t.closest('.say')||t._drag) return false; const r=t.getBoundingClientRect(); return r.width>0&&r.bottom>0&&r.top<innerHeight; });
+  vis.forEach(t=>{ const x=Math.random(); if(x<.3) tspin(t, Math.random()<.5?1:-1); else if(x<.55) tpeek(t); }); }, 3200);
+// 手指左右拖就能轉角色；點一下會轉一圈
+let tdrag=null;
+document.addEventListener('pointerdown',e=>{ const t=e.target.closest('.toy'); if(!t||t.closest('.say')) return; tdrag={t,x:e.clientX,k:t._k||0,moved:false}; t._drag=1; },{passive:true});
+document.addEventListener('pointermove',e=>{ if(!tdrag) return; const dx=e.clientX-tdrag.x; if(Math.abs(dx)>6) tdrag.moved=true; if(tdrag.moved) tframe(tdrag.t, tdrag.k+Math.round(-dx/32)); },{passive:true});
+const tend=()=>{ if(!tdrag) return; const {t,moved}=tdrag; t._drag=0; tdrag=null; if(!moved){ t.classList.remove('hop'); void t.offsetWidth; t.classList.add('hop'); tspin(t); } };
+document.addEventListener('pointerup',tend); document.addEventListener('pointercancel',tend);
 
 // ===== 台股規則 =====
 const tick = p => p<10?0.01:p<50?0.05:p<100?0.1:p<500?0.5:p<1000?1:5;
@@ -1456,7 +1572,7 @@ function finishQuiz(){
   const nx=LESSONS.findIndex((_,j)=>j>i&&!done(j)&&!locked(j));
   openSheet(`<div class="head"><button class="btn2" data-act="close">‹ 返回</button><h2>測驗結果</h2></div>
   <div class="wrap" style="text-align:center;padding-top:16px">${img(pass?'captain3':'captain2','bob','height:170px;width:auto')}
-  <div class="pop" style="font-size:72px;font-weight:800;font-family:var(--num);color:${pass?'var(--coral)':'var(--mute)'};-webkit-text-stroke:2px var(--ink);line-height:1">${sc}/3</div>
+  <div class="pop" style="font-size:72px;font-weight:800;font-family:var(--num);color:${pass?'var(--coral)':'var(--mute)'};line-height:1;text-shadow:0 3px 0 #fff,0 6px 0 rgba(29,37,64,.18)">${sc}/3</div>
   <div style="font-size:30px">${'⭐'.repeat(sc)}${'☆'.repeat(3-sc)}</div>
   <h2 style="font-size:26px">${pass?(sc===3?'完美通關！':'過關！'):'再試一次就好！'}</h2><p>${pass?(gain||'已經通過過這關了'):'答對 2 題就能過關，回去看一下卡片再挑戰。'}</p>
   <div class="row" style="justify-content:center;margin-top:16px">${pass&&nx>=0?`<button class="btn" data-lesson="${nx}">下一關 ▶</button>`:''}<button class="btn2" data-${pass?`backch="${l.ch}"`:`quiz="${i}"`}>${pass?'回章節':'重新挑戰'}</button></div></div>`);
