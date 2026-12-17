@@ -919,6 +919,8 @@ async function pushDb(){
   if(store.dirty){ store.dirty = false; pushDb(); }
 }
 function save(){ if(!A) return; checkRank(); A.updated = Date.now(); saveLocal(); pushDb(); cloudPush(); }
+const NEWURL = 'https://startrader-tw.github.io/star-trader/';
+const MOVED = location.hostname.endsWith('mikaylagao.github.io') ? `<div class="disc" style="background:#e6f6ff;border-color:#38b6ff">🚀 星際操盤搬家了！新網址：<a href="${NEWURL}" style="font-weight:900">${NEWURL.replace('https://','')}</a><br>你的進度存在帳號裡，到新網址用同一組帳號密碼登入就能接著玩。</div>` : '';
 const DISC = `<p class="disc">📚 教學模擬遊戲：霸星幣是虛擬遊戲幣，不是真錢；行情只供練習，內容不構成任何投資建議。</p>`;
 // ===== 帳號與雲端存檔（帳號名稱＋密碼，每次登入用同一組） =====
 const SB_URL = 'https://hnqklyeicazxfmcdvqds.supabase.co', SB_KEY = 'sb_publishable_0Af1rS_PX0ogGzfEOt0mcA_W_RvQ217';
@@ -994,7 +996,7 @@ function vAuth(){
   $('#nav').hidden = true;
   const isNew = authMode==='new', legacy = !!A;
   return `<div class="reg"><div class="box"><div class="splash">${img('captain','bob','left:4%;height:170px')}${img('partner1','','right:6%;height:135px')}</div>
-  <h1 class="ttl">Star Trader<br>星際操盤</h1>
+  <h1 class="ttl">Star Trader<br>星際操盤</h1>${MOVED}
   ${isNew?`<p style="font-size:17px;font-weight:700">跟著船長和夥伴星狐，用真實台股行情練操盤！闖關學股市，用 ${COIN} 下單。</p>
   <div class="gift">🎁 新手報到禮<b>1,000,000 ${COIN}</b>開戶就送，價格跟著台股每日收盤連動。</div>`:`<p style="font-size:17px;font-weight:700">歡迎回來，登入就能接著玩。</p>`}
   <div class="tabs" style="margin:6px 0 12px"><button class="${isNew?'on':''}" data-auth="new">開戶</button><button class="${isNew?'':'on'}" data-auth="in">登入</button></div>
@@ -1316,7 +1318,7 @@ function vHome(){
    <div class="kpi"><span>${tr==null?'':pl/START>tr?'你正在打敗大盤':'還沒追上大盤'}</span><b class="${tr==null?'':cls(pl/START-tr)}">${tr==null?'—':pct(pl/START-tr)}</b><span>領先／落後</span></div>
   </div></div></div>
   <div class="wrap">
-  ${DISC}
+  ${MOVED}${DISC}
   <div class="card">${equivCard(pl)}<button class="btn2" data-go="dream" style="margin-top:12px;width:100%">🎁 打開夢想清單</button></div>
   <div class="card"><h2>今天要去哪？</h2>
    <div class="zone">
