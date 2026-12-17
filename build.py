@@ -51,7 +51,9 @@ def main(keep_days):
         bad = miss + st0.get("short", [])
         if bad:
             print(f"::error::{dates[0]['date']} 資料不完整：{'、'.join(bad)}", flush=True)
-    if last_fetch and not last_fetch.get("published") and (not dates or last_fetch["date"] > dates[0]["date"]):
+    if last_fetch and not last_fetch.get("published") and not last_fetch.get("nodata") \
+            and last_fetch.get("at", "")[11:16] >= "13:30" \
+            and (not dates or last_fetch["date"] > dates[0]["date"]):
         print(f"::error::{last_fetch['date']} 暫行版不完整，未發布", flush=True)
     with open(os.path.join(SITE, "data", "dates.json"), "w", encoding="utf-8") as fh:
         json.dump({"dates": dates, "static": True, "generatedAt": tw.strftime("%Y/%m/%d %H:%M"),

@@ -286,6 +286,7 @@ def fetch_day(d, force=False):
 
 # ---------------- 收盤後即時行情暫行版，15:30以官方資料校正（證交所基本市況報導即時行情）----------------
 FETCH_STATUS_FILE = os.path.join(os.path.dirname(DAILY), "fetch_status.json")  # 最近一次暫行版結果
+PROV_EARLIEST = "1330"       # 收盤時間；此前即時行情還不是當日收盤，不執行暫行版
 OFFICIAL_EARLIEST = "1350"   # 官方收盤行情最早約 14:00 公布；此前不浪費時間嘗試
 PROV_DISPOSAL_DAYS = 10      # 暫行版只補最近 10 天處置公告（單一區段，2 次請求）；完整 45 天由官方版更新
 
@@ -385,8 +386,11 @@ def fetch_mis(d, codes, ex):
             absorb(_mis_batch(ex, missing[k:k + 100]))
             time.sleep(MIS_RETRY_GAP)
 
+    if not rows and not seen:
+        # 一筆回應都沒拿到：連線或限流問題，不是休市
+        return {"ok": False, "partial": True, "count": 0, "err": f"即時行情連不上（{len(codes)} 檔都沒有回應）"}
     if not rows:
-        return {"ok": False, "nodata": True, "err": "即時行情無當日資料"}
+        return {"ok": False, "nodata": True, "err": "即時行情無當日資料（尚未收盤或休市）"}
     cover = len(rows) / len(codes) if codes else 1.0
     info = f"{len(rows)}/{len(codes)} 檔（{cover:.0%}），耗時 {time.time() - t0:.0f} 秒"
     if cover < MIS_MIN_COVERAGE:
@@ -401,6 +405,9 @@ def run_provisional():
     d = dt.date.today().strftime("%Y%m%d")
     if dt.date.today().weekday() >= 5:
         log("週末，不抓暫行版"); return
+    if dt.datetime.now().strftime("%H%M") < PROV_EARLIEST:
+        # GitHub 排程常延遲十幾小時，13:31 的排程可能半夜才跑；收盤前不抓，也不記錄成「未發布」
+        log(f"現在 {dt.datetime.now():%H:%M} 尚未收盤（{PROV_EARLIEST[:2]}:{PROV_EARLIEST[2:]} 前），暫行版不執行"); return
     codes = _latest_official_codes()
     if dt.datetime.now().strftime("%H%M") >= OFFICIAL_EARLIEST:
         log(f"== 暫行版 {d}：先嘗試官方收盤行情")
@@ -417,7 +424,7 @@ def run_provisional():
             log(f"  {key} 已有官方資料"); continue
         res = fetch_mis(d, codes[key], ex)
         detail[key] = {"ok": bool(res.get("ok")), "n": len(res.get("rows", {})) or res.get("count", 0),
-                       "expected": len(codes[key])}
+                       "expected": len(codes[key]), "nodata": bool(res.get("nodata"))}
         log(f"  {key} 即時快照: {'OK ' + str(len(res['rows'])) + ' 檔，資料時間 ' + res['asOf'] if res.get('ok') else res.get('err')}")
         if not res.get("ok"):
             # 不完整的快照不寫入，以免篩選結果漏股；GitHub 執行紀錄顯示警告
@@ -440,9 +447,11 @@ def run_provisional():
             json.dump(cur, fh, ensure_ascii=False, separators=(",", ":"))
     # 記錄這次暫行版的結果；沒寫入時網站會以紅字說明「今天資料不完整、尚未發布」
     published = all(cur.get(k, {}).get("ok") for k in ("twse", "tpex"))
+    # 兩個市場都回「無當日資料」＝休市（或盤後資料尚未產生），不是抓取失敗
+    nodata = bool(detail) and all(v.get("nodata") for v in detail.values())
     with open(FETCH_STATUS_FILE, "w", encoding="utf-8") as fh:
         json.dump({"date": d, "at": dt.datetime.now().isoformat(timespec="seconds"),
-                   "published": published, "detail": detail}, fh, ensure_ascii=False)
+                   "published": published, "nodata": nodata, "detail": detail}, fh, ensure_ascii=False)
     update_disposal((dt.date.today() - dt.timedelta(days=PROV_DISPOSAL_DAYS)).strftime("%Y%m%d"), d)
 
 
