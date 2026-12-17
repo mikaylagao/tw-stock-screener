@@ -299,18 +299,23 @@ def _latest_official_codes():
     return {"twse": [], "tpex": []}
 
 
-MIS_WORKERS = 4   # 即時行情同時請求數（原為逐批循序，每批後再睡 1 秒）
+MIS_WORKERS = 1   # 即時行情同時請求數；12/17 實測 13:30 並行請求幾乎全被擋，改為逐批循序（正常約 10 秒一個市場）
 MIS_GAP = 0.2     # 同一執行緒兩批之間的間隔
-MIS_RETRY_ROUNDS = 6     # 失敗或短少的批次，改為逐批循序重試的輪數
+MIS_TIMEOUT = 10         # 單次請求逾時秒數（正常 1 秒內回應；12/17 每次逾時白等 30 秒）
+MIS_RETRY_ROUNDS = 20    # 失敗或短少的批次，逐批循序重試的最多輪數（實際由時限決定）
 MIS_RETRY_GAP = 1.0      # 循序重試時，每批之間的間隔（秒）
 MIS_BACKOFF = 2.0        # 第 n 輪重試前先等 n × 2 秒（被限流時讓伺服器喘口氣）
-MIS_DEADLINE = 120       # 即時行情單一市場最多花幾秒（含重試）；兩市場最壞約 4 分鐘，13:30:10 開抓仍在 13:40 前結束
+MIS_BACKOFF_MAX = 6.0    # 每輪等待上限
+MIS_OMIT_GIVEUP = 2      # 請求成功但回應裡一直沒有的代號（停牌、轉板等），被略過幾次就不再重抓
+MIS_DEADLINE = 120       # 單獨呼叫 fetch_mis 時的時限（秒）
+MIS_BUDGET = 360         # 暫行版兩市場合計時限（秒）：13:30:10 開抓最晚 13:36:10 結束，加上產生網站與部署（含重試）仍在 13:40 前
+MIS_TWSE_SHARE = 0.55    # 上市最多用掉合計時限的 55%，其餘（含上市沒用完的）留給上櫃
 MIS_MIN_COVERAGE = 0.99  # 抓到的檔數低於名單 99% 視為不完整，不寫入（歷來官方日間檔數變動都在 0.3% 內）
 
 
 def _mis_request(url):
     req = urllib.request.Request(url, headers={**UA, "Referer": "https://mis.twse.com.tw/stock/index.jsp"})
-    with urllib.request.urlopen(req, timeout=30) as r:
+    with urllib.request.urlopen(req, timeout=MIS_TIMEOUT) as r:
         return json.loads(r.read(5_000_000).decode("utf-8", "replace"))
 
 
@@ -338,16 +343,20 @@ def _mis_row(m):
             round(z - y, 4) if (z is not None and y is not None) else None, None, num(m.get("u"))]
 
 
-def fetch_mis(d, codes, ex):
+def fetch_mis(d, codes, ex, deadline=None):
     """回傳暫行版行情。收盤價取最後成交價（z，若無則取最近一筆成交 trade.z）。
 
     第一輪並行抓取（正常情況約數秒完成）；請求失敗、或回傳檔數短少的代號，
     改為逐批循序、逐輪拉長等待再抓，直到補齊、用完輪數或超過時限。
+    請求成功、但回應裡連續 MIS_OMIT_GIVEUP 次都沒有的代號（停牌、轉板等）不再重抓，免得把時間耗在抓不到的股票。
+    deadline：絕對時間（time.time()），不給則為現在起 MIS_DEADLINE 秒。
     最後檢查覆蓋率：低於 MIS_MIN_COVERAGE 回傳 ok=False（partial=True），不當成完整資料。
     """
     from concurrent.futures import ThreadPoolExecutor
     t0 = time.time()
+    deadline = deadline or (t0 + MIS_DEADLINE)
     rows, seen, as_of = {}, set(), ""
+    omitted = {}  # 代號 → 請求成功但回應沒有它的次數
 
     def absorb(j):
         nonlocal as_of
@@ -362,28 +371,42 @@ def fetch_mis(d, codes, ex):
 
     chunks = [codes[k:k + 100] for k in range(0, len(codes), 100)]
 
+    def take(batch_codes, j):
+        absorb(j)
+        if j is not None:
+            got = {m.get("c") for m in j.get("msgArray", [])}
+            for c in batch_codes:
+                if c not in got:
+                    omitted[c] = omitted.get(c, 0) + 1
+
     def first(c):
+        if time.time() > deadline:
+            return None
         j = _mis_batch(ex, c)
         time.sleep(MIS_GAP)
         return j
 
     with ThreadPoolExecutor(max_workers=MIS_WORKERS) as pool:
-        for j in pool.map(first, chunks):  # 依批次順序回傳，結果與循序相同
-            absorb(j)
+        for c, j in zip(chunks, pool.map(first, chunks)):  # 依批次順序回傳，結果與循序相同
+            take(c, j)
 
     for rnd in range(1, MIS_RETRY_ROUNDS + 1):
-        missing = [c for c in codes if c not in seen]  # 沒被回傳過的代號（請求失敗或回應短少）
+        lost = [c for c in codes if c not in seen]  # 沒被回傳過的代號（請求失敗或回應短少）
+        missing = [c for c in lost if omitted.get(c, 0) < MIS_OMIT_GIVEUP]
         if not missing:
+            if lost:
+                log(f"  mis {ex} 有 {len(lost)} 檔證交所一直沒有回傳（{'、'.join(lost[:5])}），不再重抓")
             break
-        if time.time() - t0 + MIS_BACKOFF * rnd > MIS_DEADLINE:
-            log(f"  ! mis {ex} 已達時限 {MIS_DEADLINE} 秒，停止重試")
+        wait = min(MIS_BACKOFF * rnd, MIS_BACKOFF_MAX)
+        if time.time() + wait > deadline:
+            log(f"  ! mis {ex} 已達時限（耗時 {time.time() - t0:.0f} 秒），停止重試，仍缺 {len(missing)} 檔")
             break
-        log(f"  mis {ex} 第 {rnd} 輪補抓：缺 {len(missing)} 檔，先等 {MIS_BACKOFF * rnd:.0f} 秒")
-        time.sleep(MIS_BACKOFF * rnd)
+        log(f"  mis {ex} 第 {rnd} 輪補抓：缺 {len(missing)} 檔，先等 {wait:.0f} 秒")
+        time.sleep(wait)
         for k in range(0, len(missing), 100):  # 逐批循序，避免再次被限流
-            if time.time() - t0 > MIS_DEADLINE:
+            if time.time() > deadline:
                 break
-            absorb(_mis_batch(ex, missing[k:k + 100]))
+            take(missing[k:k + 100], _mis_batch(ex, missing[k:k + 100]))
             time.sleep(MIS_RETRY_GAP)
 
     if not rows and not seen:
@@ -419,10 +442,12 @@ def run_provisional():
         log("休市"); return
     changed = False
     detail = {}
+    t_start = time.time()  # 兩市場共用時限：上市最多用 55%，上櫃可用到全部剩餘時間
     for key, ex in (("twse", "tse"), ("tpex", "otc")):
         if _official_ok(cur.get(key, {})):
             log(f"  {key} 已有官方資料"); continue
-        res = fetch_mis(d, codes[key], ex)
+        share = MIS_TWSE_SHARE if key == "twse" and not _official_ok(cur.get("tpex", {})) else 1.0
+        res = fetch_mis(d, codes[key], ex, deadline=t_start + MIS_BUDGET * share)
         detail[key] = {"ok": bool(res.get("ok")), "n": len(res.get("rows", {})) or res.get("count", 0),
                        "expected": len(codes[key]), "nodata": bool(res.get("nodata"))}
         log(f"  {key} 即時快照: {'OK ' + str(len(res['rows'])) + ' 檔，資料時間 ' + res['asOf'] if res.get('ok') else res.get('err')}")
