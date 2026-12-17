@@ -1104,7 +1104,7 @@ async function cloudPull(localUpdated){
 document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible' && P) cloudPull(); });
 addEventListener('online', ()=>{ if(P) cloudPull(); });
 const CERR = {bad_user:'帳號名稱要 2～20 個字，不能有空白', bad_pass:'密碼要 6～72 個字', taken:'這個帳號名稱有人用了，換一個吧',
-  bad_login:'帳號名稱或密碼不對', bad_invite:'邀請碼不對，或已經用過了', locked:'密碼錯太多次，請 15 分鐘後再試', too_big:'進度太大，存不上去', full:'雲端帳號已滿，請聯絡家長'};
+  bad_login:'帳號名稱或密碼不對', bad_invite:'邀請碼不對，或這組碼已經額滿了', locked:'密碼錯太多次，請 15 分鐘後再試', too_big:'進度太大，存不上去', full:'雲端帳號已滿，請聯絡家長'};
 let authMode = 'new';
 const LASTU = 'star-trader-last';
 const lastUser = () => { try { return localStorage.getItem(LASTU)||''; } catch(e){ return ''; } };
@@ -1119,7 +1119,7 @@ function vAuth(){
   ${legacy?`<p class="small" style="font-weight:700;margin:0 0 10px">📦 這台手機有你之前玩的進度（${esc(A.name||'')}・總資產 ${fmt(Math.round(total()))}），${isNew?'開戶':'登入'}後會自動搬進帳號。</p>`:''}
   <label for="cu" style="font-weight:900">帳號名稱</label><input id="cu" maxlength="20" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="2～20 個字，例如 yuli2008" value="${isNew?'':esc(lastUser())}" style="margin:6px 0 10px">
   <label for="cp" style="font-weight:900">密碼</label><input id="cp" type="password" maxlength="72" autocomplete="${isNew?'new-password':'current-password'}" placeholder="至少 6 個字" style="margin:6px 0 10px">
-  ${isNew?`<label for="cc" style="font-weight:900">邀請碼</label><input id="cc" maxlength="20" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="例如 STAR-XXXXX" style="margin:6px 0 10px">`:''}
+  ${isNew?`<label for="cc" style="font-weight:900">邀請碼</label><input id="cc" maxlength="20" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="例如 STAR-XXXXX" style="margin:6px 0 4px"><p class="small mute" style="margin:0 0 10px">沒有邀請碼？分享這個遊戲的貼文裡就有。</p>`:''}
   <p id="cmsg" class="small" style="color:var(--red);font-weight:900;min-height:18px;margin:0 0 8px"></p>
   <button class="btn glow" data-act="${isNew?'cloudreg':'cloudlogin'}" style="width:100%;min-height:56px;font-size:20px">${isNew?`開戶領 ${COIN}`:'登入'}</button>
   ${isNew?`<p class="small mute" style="margin-top:10px">以後每次都用這組帳號名稱和密碼登入，換手機也拿得回進度。密碼請記好，目前忘記了沒辦法自己找回。</p>`:''}
