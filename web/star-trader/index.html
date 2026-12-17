@@ -297,6 +297,7 @@ nav button{font-weight:700}
 .rk{background:linear-gradient(180deg,#a78bfa,#7c4ddb);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -2px 0 rgba(60,20,140,.35),0 3px 8px rgba(91,48,190,.35);text-shadow:0 1px 0 rgba(60,20,140,.45)}
 .streak{background:linear-gradient(180deg,#fff,#fff1e3);color:#9a4b0b;box-shadow:inset 0 1px 0 #fff,0 0 0 1.5px rgba(232,154,0,.35),0 3px 8px rgba(160,90,10,.18)}
 .chip{background:linear-gradient(180deg,#fff,#eaf2ff);color:var(--ink);box-shadow:inset 0 1px 0 #fff,0 0 0 1.5px rgba(29,37,64,.12),0 2px 6px rgba(29,37,64,.12)}
+.tabs[hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -1021,7 +1022,7 @@ const itemIcon = n => (ITEM_ICON.find(x=>x[0].test(n))||[0,'🎁'])[1];
 const rar = p => p>=50000?'SSR':p>=10000?'SR':p>=1000?'R':'N';
 
 // ===== 狀態與儲存 =====
-let P = null, A = null, tab = 'home', mkTab = 'hot', q = '';
+let P = null, A = null, tab = 'home', mkTab = 'hot', q = '', mkN = 50;
 const store = {db:null, doc:null, ready:false, failed:false, saving:false, dirty:false};
 const loadLocal = () => { try { return JSON.parse(localStorage.getItem(LKEY)); } catch(e) { return null; } };
 const saveLocal = () => { try { localStorage.setItem(LKEY, JSON.stringify(A)); } catch(e) {} };
@@ -1583,14 +1584,20 @@ function finishQuiz(){
 // ===== 畫面：交易所 =====
 function marketList(){
   const all=Object.entries(P.stocks);
-  if(q){ const k=q.trim().toLowerCase(); return all.filter(([c,s])=>c.startsWith(k)||s[0].toLowerCase().includes(k)).sort((a,b)=>(b[1][5]*b[1][6])-(a[1][5]*a[1][6])).slice(0,40); }
+  if(q){ const k=q.trim().toLowerCase(); return all.filter(([c,s])=>c.startsWith(k)||s[0].toLowerCase().includes(k)).sort((a,b)=>((b[0]===k)-(a[0]===k))||((b[1][0].toLowerCase()===k)-(a[1][0].toLowerCase()===k))||((b[1][5]*b[1][6])-(a[1][5]*a[1][6]))); }
   const ch=s=>s[7]?s[5]/s[7]-1:0;
-  if(mkTab==='hot') return all.sort((a,b)=>b[1][5]*b[1][6]-a[1][5]*a[1][6]).slice(0,30);
-  if(mkTab==='up') return all.filter(x=>x[1][6]>=100).sort((a,b)=>ch(b[1])-ch(a[1])).slice(0,30);
-  if(mkTab==='dn') return all.filter(x=>x[1][6]>=100).sort((a,b)=>ch(a[1])-ch(b[1])).slice(0,30);
-  if(mkTab==='cheap') return all.filter(x=>x[1][6]>=500&&x[1][5]<=50).sort((a,b)=>b[1][5]*b[1][6]-a[1][5]*a[1][6]).slice(0,30);
+  if(mkTab==='all') return all.sort((a,b)=>a[0].localeCompare(b[0]));
+  if(mkTab==='hot') return all.sort((a,b)=>b[1][5]*b[1][6]-a[1][5]*a[1][6]);
+  if(mkTab==='up') return all.filter(x=>x[1][6]>=100).sort((a,b)=>ch(b[1])-ch(a[1]));
+  if(mkTab==='dn') return all.filter(x=>x[1][6]>=100).sort((a,b)=>ch(a[1])-ch(b[1]));
+  if(mkTab==='cheap') return all.filter(x=>x[1][6]>=500&&x[1][5]<=50).sort((a,b)=>b[1][5]*b[1][6]-a[1][5]*a[1][6]);
   const fav=['2330','2317','2454','2412','2308','2881','2882','2603','2002','1301','2382','3008'];
   return fav.filter(c=>P.stocks[c]).map(c=>[c,P.stocks[c]]);
+}
+function mlistHtml(){
+  const L=marketList(); if(!L.length) return '<p class="mute">找不到這檔股票，換個關鍵字試試。</p>';
+  const more=L.length>mkN?`<button class="btn2" data-act="mkmore" style="width:100%;margin-top:12px">再顯示 ${Math.min(50,L.length-mkN)} 檔（還有 ${fmt(L.length-mkN)} 檔）</button>`:'';
+  return `<p class="mute small" style="margin:8px 4px 0">共 ${fmt(L.length)} 檔${mkTab==='all'&&!q?'，依代號排序':''}</p>`+L.slice(0,mkN).map(rowHtml).join('')+more;
 }
 function rowHtml([c,s]){
   const ch=s[7]?s[5]-s[7]:0, r=s[7]?s[5]/s[7]-1:0;
@@ -1598,13 +1605,13 @@ function rowHtml([c,s]){
   <span class="mute small">買一張約 ${fmt(lotCost(s[5]))}</span><span class="r small ${cls(ch)}" style="font-weight:900">${sgn(r2(ch),2)}（${pct(r)}）</span></button>`;
 }
 function vMarket(){
-  const tabs=[['hot','🔥 熱門'],['big','🏢 大公司'],['cheap','🪙 50 元以下'],['up','📈 漲幅榜'],['dn','📉 跌幅榜']];
+  const tabs=[['all','📋 全部'],['hot','🔥 熱門'],['big','🏢 大公司'],['cheap','🪙 50 元以下'],['up','📈 漲幅榜'],['dn','📉 跌幅榜']];
   return `<div class="hero" style="padding-bottom:6px"><div class="wrap"><h1 class="ttl">交易所</h1>
   <p style="margin:6px 0 12px;font-weight:900">現金 <span class="num" style="font-size:20px">${fmt(Math.round(A.cash))}</span> ${COIN} · 行情 ${dlabel(P.date)}</p>
   <input id="q" type="search" placeholder="🔍 搜尋代號或名稱，例如 2330 或 台積電" value="${esc(q)}" autocomplete="off"></div></div>
   <div class="wrap">${A.trades.length?'':`<div class="card">${say('第一次來？點任何一檔股票。錢不夠買整張（1,000 股）就選「零股」，看「總共付出」再按買進！','captain')}</div>`}
   <div class="card"><div class="tabs" ${q?'hidden':''}>${tabs.map(([k,l])=>`<button data-mk="${k}" class="${mkTab===k?'on':''}">${l}</button>`).join('')}</div>
-  <div class="list" id="mlist">${marketList().map(rowHtml).join('')||'<p class="mute">找不到這檔股票，換個關鍵字試試。</p>'}</div></div>
+  <div class="list" id="mlist">${mlistHtml()}</div></div>
   <div class="card"><h3>🧺 ETF 呢？</h3><p class="mute" style="margin:6px 0 0">目前行情資料只有個股，還沒有 ETF（像 0050、0056）的價格，所以交易所暫時買不到 ETF。想練「定期定額」，可以在任何一檔股票頁面設定每月自動買零股。ETF 的觀念在學園第 10 章。</p></div>
   <p class="mute small">「買一張約」是 1,000 股加上手續費。漲跌幅榜只列成交量 100 張以上的股票。市價單用最新收盤價馬上成交；限價單在下一個交易日依當天價格判斷。</p></div>`;
 }
@@ -1752,7 +1759,7 @@ document.addEventListener('click', e=>{
   if(d.quiz!=null){ startQuiz(+d.quiz); return; }
   if(d.ans!=null&&quiz&&quiz.ans==null){ quiz.ans=+d.ans; if(quiz.ans===LESSONS[quiz.i].q[quiz.k].a) quiz.ok++; drawQuiz(); return; }
   if(d.stock){ openStock(d.stock); return; }
-  if(d.mk){ mkTab=d.mk; render(); return; }
+  if(d.mk){ mkTab=d.mk; mkN=50; render(); return; }
   if(d.side){ ord.side=d.side; drawOrder(); return; }
   if(d.kind){ ord.kind=d.kind; drawOrder(); return; }
   if(d.unit){ ord.unit=d.unit; ord.qty=1; drawOrder(); return; }
@@ -1761,6 +1768,9 @@ document.addEventListener('click', e=>{
   if(d.cancel!=null){ const o=A.orders[+d.cancel]; if(o){ if(o.side==='b') A.cash+=o.res; A.orders.splice(+d.cancel,1); save(); render(); toast('已取消，保留的錢已退回'); } return; }
   if(d.delitem!=null){ A.items.splice(+d.delitem,1); save(); render(); return; }
   switch(d.act){
+    case 'mkmore': { const L=marketList(), from=mkN; mkN+=50; const btn=$('[data-act="mkmore"]'); if(!btn) break;
+      btn.insertAdjacentHTML('beforebegin', L.slice(from,mkN).map(rowHtml).join(''));
+      if(L.length>mkN) btn.textContent=`再顯示 ${Math.min(50,L.length-mkN)} 檔（還有 ${fmt(L.length-mkN)} 檔）`; else btn.remove(); break; }
     case 'close': closeSheet(); quiz=null; render(); break;
     case 'qnext': if(quiz.k<2){ quiz.k++; quiz.ans=null; drawQuiz(); } else finishQuiz(); break;
     case 'place': place(); break;
@@ -1776,7 +1786,7 @@ document.addEventListener('click', e=>{
   }
 });
 document.addEventListener('input', e=>{
-  if(e.target.id==='q'){ q=e.target.value; const l=$('#mlist'); if(l) l.innerHTML=marketList().map(rowHtml).join('')||'<p class="mute">找不到這檔股票，換個關鍵字試試。</p>'; const tb=document.querySelector('.tabs'); if(tb) tb.hidden=!!q; }
+  if(e.target.id==='q'){ q=e.target.value; mkN=50; const l=$('#mlist'); if(l) l.innerHTML=mlistHtml(); const tb=document.querySelector('.tabs'); if(tb) tb.hidden=!!q; }
   if(e.target.id==='oq'){ ord.qty=Math.floor(+e.target.value||0); refreshCalc(); }
   if(e.target.id==='op'){ ord.lp=r2(+e.target.value||0); refreshCalc(); }
   if(/^c[123]$/.test(e.target.id)) calcUpdate();
