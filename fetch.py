@@ -253,6 +253,34 @@ def _official_ok(part):
     return bool(part.get("ok")) and not part.get("provisional")
 
 
+PROV_CHECK_FILE = os.path.join(DATA, "prov_check.json")
+
+
+def _record_prov_check(d, key, prov, off):
+    """官方收盤行情公布時，比對同日暫行版（開、高、低、收、量），結果存 data/prov_check.json 供追蹤。"""
+    diff = []
+    for c, r in prov.get("rows", {}).items():
+        q = off["rows"].get(c)
+        if q and any((r[i] is None) != (q[i] is None) or (r[i] is not None and abs(r[i] - q[i]) > 1e-6)
+                     for i in (1, 2, 3, 4, 5)):
+            diff.append(c)
+    missing = [c for c in off["rows"] if c not in prov.get("rows", {})]
+    log(f"  {d} {key} 暫行版與官方比對：{len(diff)}/{len(prov.get('rows', {}))} 檔不同，暫行版缺 {len(missing)} 檔")
+    if diff:
+        print(f"::warning::{d} {key} 暫行版有 {len(diff)} 檔與官方收盤不同（{'、'.join(diff[:10])}）", flush=True)
+    db = {}
+    if os.path.exists(PROV_CHECK_FILE):
+        with open(PROV_CHECK_FILE, encoding="utf-8") as fh:
+            db = json.load(fh)
+    db.setdefault(d, {})[key] = {"checkedAt": dt.datetime.now().isoformat(timespec="seconds"),
+                                 "closeChecked": bool(prov.get("closeChecked")), "n": len(prov.get("rows", {})),
+                                 "diff": len(diff), "diffCodes": diff[:50], "missing": missing[:50]}
+    for old_d in sorted(db)[:-30]:
+        db.pop(old_d)
+    with open(PROV_CHECK_FILE, "w", encoding="utf-8") as fh:
+        json.dump(db, fh, ensure_ascii=False, indent=1)
+
+
 def fetch_day(d, force=False):
     cur = None if force else load_day(d)
     if cur and (cur.get("holiday") or all(_official_ok(cur.get(k, {})) for k, _ in PARTS)):
@@ -265,6 +293,8 @@ def fetch_day(d, force=False):
             continue
         res = fn(d)
         res.pop("fields", None)
+        if res.get("ok") and old.get("provisional") and key in ("twse", "tpex"):
+            _record_prov_check(d, key, old, res)
         if res.get("ok") or not old.get("provisional"):
             cur[key] = res
         log(f"  {d} {key}: {'OK ' + str(len(res.get('rows', {}))) if res.get('ok') else res.get('err')}")
@@ -308,9 +338,16 @@ MIS_BACKOFF = 2.0        # 第 n 輪重試前先等 n × 2 秒（被限流時讓
 MIS_BACKOFF_MAX = 6.0    # 每輪等待上限
 MIS_OMIT_GIVEUP = 2      # 請求成功但回應裡一直沒有的代號（停牌、轉板等），被略過幾次就不再重抓
 MIS_DEADLINE = 120       # 單獨呼叫 fetch_mis 時的時限（秒）
-MIS_BUDGET = 360         # 暫行版兩市場合計時限（秒）：13:30:10 開抓最晚 13:36:10 結束，加上產生網站與部署（含重試）仍在 13:40 前
+MIS_BUDGET = 360         # 暫行版晚開始時（例如 14:05 補跑）兩市場合計時限（秒）；準時開始時以 MIS_END 為準
 MIS_TWSE_SHARE = 0.55    # 上市最多用掉合計時限的 55%，其餘（含上市沒用完的）留給上櫃
 MIS_MIN_COVERAGE = 0.99  # 抓到的檔數低於名單 99% 視為不完整，不寫入（歷來官方日間檔數變動都在 0.3% 內）
+# 收盤價判定：即時行情每檔的資料時間 t 要 ≥ 13:30:00 才是收盤撮合後的最終價。
+# 12/17～12/22 實測：13:30:10～13:32:30 之間抓到的多數股票仍是 13:25 前的盤中價（t < 13:30:00），
+# 約 13:32 後才陸續換成收盤價；收盤後數值與官方收盤行情完全一致（12/22 上市 1,095 檔 0 差異）。
+MIS_CLOSE_T = "13:30:00"
+MIS_READY_SHARE = 0.9    # 第一批（哨兵）有 9 成以上已是收盤價，才開始抓全部
+MIS_READY_POLL = 4       # 等收盤價時每幾秒看一次哨兵
+MIS_END = "13:36:40"     # 暫行版抓取最晚結束時間（之後產生網站與部署約 1 分鐘，含重試仍在 13:40 前）
 
 
 def _mis_request(url):
@@ -355,7 +392,7 @@ def fetch_mis(d, codes, ex, deadline=None):
     from concurrent.futures import ThreadPoolExecutor
     t0 = time.time()
     deadline = deadline or (t0 + MIS_DEADLINE)
-    rows, seen, as_of = {}, set(), ""
+    rows, seen, stale, as_of = {}, set(), set(), ""
     omitted = {}  # 代號 → 請求成功但回應沒有它的次數
 
     def absorb(j):
@@ -366,6 +403,11 @@ def fetch_mis(d, codes, ex, deadline=None):
                 seen.add(c)
             if m.get("d") != d or not c:
                 continue  # 非當日資料（休市或尚未開盤）
+            if not _mis_final(m):
+                stale.add(c)        # 還是盤中價：不收、之後重抓；抓不到就缺值，不拿盤中價代替
+                seen.discard(c)
+                continue
+            stale.discard(c)
             rows[c] = _mis_row(m)
             as_of = max(as_of, m.get("t") or "")
 
@@ -391,7 +433,7 @@ def fetch_mis(d, codes, ex, deadline=None):
             take(c, j)
 
     for rnd in range(1, MIS_RETRY_ROUNDS + 1):
-        lost = [c for c in codes if c not in seen]  # 沒被回傳過的代號（請求失敗或回應短少）
+        lost = [c for c in codes if c not in seen]  # 沒被回傳過的代號（請求失敗、回應短少或仍是盤中價）
         missing = [c for c in lost if omitted.get(c, 0) < MIS_OMIT_GIVEUP]
         if not missing:
             if lost:
@@ -401,7 +443,7 @@ def fetch_mis(d, codes, ex, deadline=None):
         if time.time() + wait > deadline:
             log(f"  ! mis {ex} 已達時限（耗時 {time.time() - t0:.0f} 秒），停止重試，仍缺 {len(missing)} 檔")
             break
-        log(f"  mis {ex} 第 {rnd} 輪補抓：缺 {len(missing)} 檔，先等 {wait:.0f} 秒")
+        log(f"  mis {ex} 第 {rnd} 輪補抓：缺 {len(missing)} 檔（其中 {len(stale & set(missing))} 檔還是盤中價），先等 {wait:.0f} 秒")
         time.sleep(wait)
         for k in range(0, len(missing), 100):  # 逐批循序，避免再次被限流
             if time.time() > deadline:
@@ -409,6 +451,11 @@ def fetch_mis(d, codes, ex, deadline=None):
             take(missing[k:k + 100], _mis_batch(ex, missing[k:k + 100]))
             time.sleep(MIS_RETRY_GAP)
 
+    if stale:
+        log(f"  ! mis {ex} 有 {len(stale)} 檔到時限仍未出現收盤價（{'、'.join(sorted(stale)[:10])}），列為缺值，不用盤中價代替")
+    if not rows and stale:
+        return {"ok": False, "partial": True, "count": 0, "stale": sorted(stale),
+                "err": f"收盤價尚未公布（{len(stale)} 檔仍是盤中價），不寫入"}
     if not rows and not seen:
         # 一筆回應都沒拿到：連線或限流問題，不是休市
         return {"ok": False, "partial": True, "count": 0, "err": f"即時行情連不上（{len(codes)} 檔都沒有回應）"}
@@ -417,10 +464,38 @@ def fetch_mis(d, codes, ex, deadline=None):
     cover = len(rows) / len(codes) if codes else 1.0
     info = f"{len(rows)}/{len(codes)} 檔（{cover:.0%}），耗時 {time.time() - t0:.0f} 秒"
     if cover < MIS_MIN_COVERAGE:
-        return {"ok": False, "partial": True, "count": len(rows),
-                "err": f"即時行情不完整：只抓到 {info}，不寫入"}
-    return {"ok": True, "provisional": True, "asOf": as_of, "rows": rows, "coverage": round(cover, 4),
-            "fetchedAt": dt.datetime.now().isoformat(timespec="seconds")}
+        return {"ok": False, "partial": True, "count": len(rows), "stale": sorted(stale),
+                "err": f"收盤價不完整：只抓到 {info}，不寫入"}
+    return {"ok": True, "provisional": True, "closeChecked": True, "asOf": as_of, "rows": rows,
+            "coverage": round(cover, 4), "stale": sorted(stale), "fetchedAt": dt.datetime.now().isoformat(timespec="seconds")}
+
+
+def _mis_final(m):
+    """即時行情這一檔是否已是收盤撮合後的最終價（資料時間 ≥ 13:30:00）。"""
+    return (m.get("t") or "") >= MIS_CLOSE_T
+
+
+def wait_for_close(d, codes, ex, until):
+    """收盤後即時行情要等一兩分鐘才換成收盤價：先反覆抓第一批（哨兵），
+    9 成以上是收盤價才回傳 True；到 until 仍未就緒回傳 False。"""
+    batch = codes[:100]
+    n = 0
+    while True:
+        n += 1
+        j = _mis_batch(ex, batch)
+        if j is not None:
+            today = [m for m in j["msgArray"] if m.get("d") == d]
+            fin = sum(1 for m in today if _mis_final(m))
+            ts = sorted({m.get("t") or "" for m in today})
+            log(f"  等收盤價 {ex} 第 {n} 次 {dt.datetime.now():%H:%M:%S}：{fin}/{len(today)} 檔已是收盤價"
+                f"（資料時間 {ts[0] if ts else '-'}～{ts[-1] if ts else '-'}）")
+            if today and fin >= len(today) * MIS_READY_SHARE:
+                return True
+            if j["msgArray"] and not today:
+                return True  # 非當日資料（休市）：交給 fetch_mis 判斷
+        if time.time() + MIS_READY_POLL > until:
+            return False
+        time.sleep(MIS_READY_POLL)
 
 
 def run_provisional():
@@ -442,20 +517,33 @@ def run_provisional():
         log("休市"); return
     changed = False
     detail = {}
+    # 抓取最晚結束時間：準時開始（13:30 左右）以 13:36:40 為準；晚開始（補跑）則給 MIS_BUDGET 秒
+    end_abs = dt.datetime.combine(dt.date.today(), dt.time.fromisoformat(MIS_END)).timestamp()
+    end_t = max(end_abs, time.time() + MIS_BUDGET)
+    need = [(k, ex) for k, ex in (("twse", "tse"), ("tpex", "otc")) if not _official_ok(cur.get(k, {}))]
+    if need:
+        k0, ex0 = need[0]
+        # 等哨兵出現收盤價；最多等到結束前 90 秒（留時間抓全部）
+        if not wait_for_close(d, codes[k0], ex0, end_t - 90):
+            log("  ! 等不到收盤價，仍照常抓取：盤中價的股票會列為缺值、不寫入盤中價")
     t_start = time.time()  # 兩市場共用時限：上市最多用 55%，上櫃可用到全部剩餘時間
-    for key, ex in (("twse", "tse"), ("tpex", "otc")):
-        if _official_ok(cur.get(key, {})):
-            log(f"  {key} 已有官方資料"); continue
-        share = MIS_TWSE_SHARE if key == "twse" and not _official_ok(cur.get("tpex", {})) else 1.0
-        res = fetch_mis(d, codes[key], ex, deadline=t_start + MIS_BUDGET * share)
+    for key in ("twse", "tpex"):
+        if (key, "tse" if key == "twse" else "otc") not in need:
+            log(f"  {key} 已有官方資料")
+    for key, ex in need:
+        share = MIS_TWSE_SHARE if key == "twse" and len(need) == 2 else 1.0
+        res = fetch_mis(d, codes[key], ex, deadline=t_start + (end_t - t_start) * share)
         detail[key] = {"ok": bool(res.get("ok")), "n": len(res.get("rows", {})) or res.get("count", 0),
-                       "expected": len(codes[key]), "nodata": bool(res.get("nodata"))}
+                       "expected": len(codes[key]), "nodata": bool(res.get("nodata")),
+                       "stale": res.get("stale", [])}
         log(f"  {key} 即時快照: {'OK ' + str(len(res['rows'])) + ' 檔，資料時間 ' + res['asOf'] if res.get('ok') else res.get('err')}")
         if not res.get("ok"):
             # 不完整的快照不寫入，以免篩選結果漏股；GitHub 執行紀錄顯示警告
             print(f"::warning::暫行版 {key} {res.get('err')}", flush=True)
         old = cur.get(key, {})
-        if res.get("ok") and old.get("provisional") and len(old.get("rows", {})) > len(res["rows"]):
+        if res.get("ok") and old.get("provisional") and old.get("closeChecked") \
+                and len(old.get("rows", {})) > len(res["rows"]):
+            # 只保留「已確認是收盤價」的舊暫行版；修正前的暫行版可能混有盤中價，一律換掉
             log(f"  {key} 既有暫行版檔數較多（{len(old['rows'])}），保留既有資料")
             continue
         if res.get("ok"):

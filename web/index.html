@@ -305,7 +305,7 @@ const cls = x => x==null ? "" : x>0 ? "up" : x<0 ? "dn" : "";
 const tri = v => v===true ? "是" : v===false ? "否" : "未判定";
 const esc = s => String(s).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
-const PROV_LABEL = "收盤後即時行情暫行版，15:30以官方資料校正";
+const PROV_LABEL = "13:30 收盤價（取自收盤撮合後的即時行情；官方報表公布後再核對）";
 const undLabel = () => cur==="s7" ? "待補" : "未判定";
 const pendTag = r => r.Fsrc ? "（待更新）" : "";
 
@@ -582,7 +582,7 @@ async function loadDates(keep){
   if (keep && prev && j.dates.some(d=>d.date===prev)) sel.value = prev;
   if (STATIC) GEN = j.generatedAt || "";
   LASTFETCH = j.lastFetch || null; LATEST = j.dates.length ? j.dates[0].date : null;
-  if (STATIC){ $("#jobMsg").textContent = j.generatedAt ? `資料更新於 ${j.generatedAt}；交易日 13:31 起發布收盤後即時行情暫行版、15:30 以官方資料校正，之後自動補齊投信與處置。` : ""; return j.dates.length; }
+  if (STATIC){ $("#jobMsg").textContent = j.generatedAt ? `資料更新於 ${j.generatedAt}；交易日約 13:35 發布 13:30 收盤價（收盤撮合後的即時行情）、官方報表公布後再核對，之後自動補齊投信與處置。` : ""; return j.dates.length; }
   $("#btnUpdate").textContent = "更新資料";
   showJob(j.job);
   if (j.job?.running) setTimeout(pollJob, 1500);
