@@ -1,0 +1,23 @@
+name: 一次性檢查收盤資料（probe）
+on:
+  push:
+    branches: [probe-close-1222]
+    paths: ["probe/trigger*"]
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - env:
+          TZ: Asia/Taipei
+          PYTHONIOENCODING: utf-8
+        run: python probe/probe.py 20261222
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add probe && git commit -m "probe 結果" && git pull --rebase && git push
