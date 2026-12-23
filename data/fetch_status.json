@@ -1,1 +1,1 @@
-{"date": "20261222", "at": "2026-12-22T21:51:49", "published": true, "nodata": false, "detail": {}}
+{"date": "20261223", "at": "2026-12-23T13:36:42", "published": false, "nodata": false, "detail": {"twse": {"ok": true, "n": 1095, "expected": 1096, "nodata": false, "stale": []}, "tpex": {"ok": false, "n": 800, "expected": 900, "nodata": false, "stale": []}}}
