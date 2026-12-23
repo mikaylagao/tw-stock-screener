@@ -16,7 +16,7 @@ jobs:
       - env:
           TZ: Asia/Taipei
           PYTHONIOENCODING: utf-8
-        run: python probe/probe.py 20261222
+        run: python probe/probe.py 20261223
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
