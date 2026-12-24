@@ -63,6 +63,8 @@ jobs:
           fi
           if [ -n "$REFETCH" ]; then python fetch.py --refetch "$REFETCH"; fi
           python fetch.py
+          # 資本額一天更新一次；只在官方資料這幾次執行，不影響 13:40 前那版。失敗就沿用上一份
+          timeout 100 python fetch_capital.py || echo "::warning::資本額未更新，沿用上一份"
       - name: 保存資料到儲存庫
         if: github.event_name != 'push'
         run: |

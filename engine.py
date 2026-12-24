@@ -21,6 +21,8 @@ TOP_LU20_MIN_CLOSE = 100  # s14：先篩收盤價 ≥ 100 元，再取前 N 名
 TRUST_TOP = {"s17": 2, "s18": 5, "s19": 10, "s20": 20}  # 投信近 N 個交易日合計淨買超前 50 名
 TOP_TRUST = 50
 TOP_TRUST_MIN_CLOSE = 100  # 先篩收盤價 ≥ 100 元，再取前 50 名
+TOP_TRUST_MAX_CAP = 100e8  # 先剔除實收資本額 100 億元以上（含）的公司
+CAPITAL_FILE = os.path.join(BASE, "data", "capital.json")  # fetch_capital.py 產生（官方公司基本資料，單位元）
 RANK_KEYS = {"s14", *TRUST_TOP}  # 需與其他股票比較名次，於 screen() 才判定（逐日條件字串中一律為未判定）
 ALL_KEYS = COND_KEYS + STRAT_KEYS
 ENC = {True: "1", False: "0", None: "?"}
@@ -190,6 +192,12 @@ class Engine:
         if os.path.exists(ATH_FILE):
             with open(ATH_FILE, encoding="utf-8") as fh:
                 self.ath_base = json.load(fh).get("stocks", {})
+        # 實收資本額（元）；只有最近一份，過去日期也用同一份
+        self.capital, self.capital_asof = {}, None
+        if os.path.exists(CAPITAL_FILE):
+            with open(CAPITAL_FILE, encoding="utf-8") as fh:
+                cj = json.load(fh)
+            self.capital, self.capital_asof = cj.get("stocks", {}), min(cj.get("asOf", {}).values(), default=None)
         self._prep()
 
     # ------------------------------------------------------------
@@ -354,7 +362,8 @@ class Engine:
         return out
 
     def _rank_trust(self, rows, i):
-        """s17～s20：收盤價 ≥100 元、近 N 日投信合計淨買超 > 0，取數量最多的前 50 檔；同數量收盤價高者在前。"""
+        """s17～s20：收盤價 ≥100 元、實收資本額未滿 100 億元、近 N 日投信合計淨買超 > 0，取數量最多的前 50 檔；
+        同數量收盤價高者在前。查不到資本額的股票列為未判定，並列在 capUnknown 供畫面標示。"""
         wins = {n: self._trust_window(i, n) for n in TRUST_TOP.values()}
         spans = {n: w[1] for n, (w, _) in wins.items() if w}  # 各期間迄日相同，一次累加算完
         allsum = {r["code"]: self._trust_sums(r["code"], max(spans.values()), set(spans), r["mkt"]) if spans else {} for r in rows}
@@ -366,11 +375,15 @@ class Engine:
             sums = {c: x.get(n) for c, x in allsum.items()}
             cand = sorted((r for r in rows if (sums[r["code"]] or 0) > 0 and r["c"] is not None and r["c"] >= TOP_TRUST_MIN_CLOSE),
                           key=lambda r: (-sums[r["code"]], -r["c"], r["code"]))
+            unknown = {r["code"] for r in cand if not self.capital.get(r["code"])}
+            cand = [r for r in cand if (self.capital.get(r["code"]) or TOP_TRUST_MAX_CAP) < TOP_TRUST_MAX_CAP]
             top = {r["code"] for r in cand[:TOP_TRUST]}
+            meta[sk].update(capAsOf=self.capital_asof, capUnknown=[f'{r["code"]} {r["name"]}' for r in rows if r["code"] in unknown])
             for r in rows:
                 t = sums[r["code"]]
-                r["f"][sk] = None if t is None else r["code"] in top
+                r["f"][sk] = None if t is None or r["code"] in unknown else r["code"] in top
                 if r["code"] in top:
+                    r["cap"] = self.capital[r["code"]]
                     r[f"T{n}"] = t  # 只有上榜的股票附合計股數，避免每日檔變大
         return meta
 
