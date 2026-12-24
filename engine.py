@@ -15,7 +15,7 @@ TOL = 1e-8
 MACD_MIN = 120
 
 COND_KEYS = ["c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9", "c10", "c11", "c12", "luPrev", "mS", "mG", "mT", "disp"]
-STRAT_KEYS = [f"s{i}" for i in range(1, 15)]
+STRAT_KEYS = [f"s{i}" for i in range(1, 16)]
 TOP_LU20 = 50  # s14：近 20 日收盤漲停次數前 N 名
 TOP_LU20_MIN_CLOSE = 100  # s14：先篩收盤價 ≥ 100 元，再取前 N 名
 ALL_KEYS = COND_KEYS + STRAT_KEYS
@@ -450,7 +450,8 @@ class Engine:
         f = dict(c1=c1, c2=c2, c3=c3, c4=c4, c5=c5, c6=c6, c7=c7, c8=c8, c9=c9, c10=c10, c11=c11, c12=c12,
                  luPrev=lu_prev, mS=mS, mG=mG, mT=mT, disp=disp)
         f.update(s1=c1, s2=AND(c3, c7), s3=AND(OR(gt(cp, op), lu_prev), c4), s4=AND(c5, c6), s5=c10, s6=c8,
-                 s7=disp, s8=c9, s9=mS, s10=mG, s11=mT, s12=c11, s13=c12, s14=None)
+                 s7=disp, s8=c9, s9=mS, s10=mG, s11=mT, s12=c11, s13=c12, s14=None,
+                 s15=AND(c1, gt(o, c)))  # 突破收黑K：今日最高 > 前日最高，且今日收盤 < 今日開盤
         return dict(code=code, name=name, mkt=mkt, o=o, h=h, l=l, c=c, v=v, ref=ref, chg=chg_pct,
                     hp=hp, lp=lp_, op=op, cp=cp, vp=vp, lu20n=lu20n, athp=athp, ma5=ma5, ma5p=ma5p, vinc=vinc, lu20d=lu20d,
                     limit=P["limit_px"][i], F=F, Fp=Fp, Fsrc=Fsrc, pmO=pmO, pmC=pmC, cmO=cmO,
