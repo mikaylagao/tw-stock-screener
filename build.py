@@ -3,7 +3,7 @@
 
 用法：py build.py [--days 60]
 """
-import argparse, datetime as dt, json, multiprocessing as mp, os, shutil, time
+import argparse, datetime as dt, hashlib, json, multiprocessing as mp, os, shutil, time
 import engine
 
 _E = None  # 載入一次後以 fork 共用給各 worker
@@ -28,6 +28,13 @@ def main(keep_days):
     if os.path.exists(SITE):
         shutil.rmtree(SITE)
     shutil.copytree(WEB, SITE)
+    # 介面版本：index.html 與 dates.json 各放一份，手機停在舊頁時會自己換成新版
+    idx = os.path.join(SITE, "index.html")
+    with open(idx, encoding="utf-8") as fh:
+        html = fh.read()
+    web_ver = hashlib.sha256(html.encode("utf-8")).hexdigest()[:12]
+    with open(idx, "w", encoding="utf-8") as fh:
+        fh.write(html.replace("__WEB_VER__", web_ver))
     out = os.path.join(SITE, "data", "screen")
     os.makedirs(out)
     dates = e.dates()[:keep_days]
@@ -57,7 +64,7 @@ def main(keep_days):
         print(f"::error::{last_fetch['date']} 暫行版不完整，未發布", flush=True)
     with open(os.path.join(SITE, "data", "dates.json"), "w", encoding="utf-8") as fh:
         json.dump({"dates": dates, "static": True, "generatedAt": tw.strftime("%Y/%m/%d %H:%M"),
-                   "lastFetch": last_fetch}, fh, ensure_ascii=False)
+                   "lastFetch": last_fetch, "webVer": web_ver}, fh, ensure_ascii=False)
     open(os.path.join(SITE, ".nojekyll"), "w").close()
     try:  # 兒子的股市學習遊戲 Star Trader：與選股網站同一份收盤資料；失敗不影響選股網站
         import star_trader_prices

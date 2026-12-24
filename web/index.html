@@ -238,6 +238,8 @@ dialog ol{padding-left:20px;margin:6px 0 14px;line-height:1.8}
           <option value="code">股票代號</option>
         </select></div>
       <label class="chk f c3 half"><input type="checkbox" id="addTrust">另加投信連兩日買超</label>
+      <div class="f c4 full"><label for="trustTop">另加投信買超最多前50名</label>
+        <select id="trustTop"><option value="">不限</option><option value="s17">投信2日買超前50名</option><option value="s18">投信5日買超前50名</option><option value="s19">投信10日買超前50名</option><option value="s20">投信20日買超前50名</option></select></div>
       <div class="btns f c3 full" style="flex-direction:row"><button id="btnReset">重設篩選</button><button id="btnExport" class="primary">匯出目前名單</button></div>
     </div>
   </section>
@@ -298,6 +300,7 @@ const CONDS = [
   {k:"c10", n:"低點大於等於前日且成交量減少", cols:["l","lp"]},
   {k:"c11", n:"今日成交量 ≥ 前日 2 倍", cols:[]},
   {k:"c12", n:"創上市以來歷史新高", cols:[]},
+  ...[["s17",2],["s18",5],["s19",10],["s20",20]].map(([k,n])=>({k, n:`投信${n}日買超最多前50名`, cols:["T"+n]})),
 ];
 const MACD_COLS = ["dif","dea","histp","hist","mn"];
 
@@ -332,7 +335,7 @@ const COLDEF = {
   F:{h:"投信今日（張）",v:r=>lots(r.F)+pendTag(r),c:r=>cls(r.F),x:r=>r.F==null?"":Math.round(r.F/1000)},
   Fp:{h:"投信前日（張）",v:r=>lots(r.Fp)+pendTag(r),c:r=>cls(r.Fp),x:r=>r.Fp==null?"":Math.round(r.Fp/1000)},
   F2:{h:"投信兩日合計（張）",v:r=>r.F==null||r.Fp==null?"—":lots(r.F+r.Fp)+pendTag(r),c:r=>cls((r.F??0)+(r.Fp??0))},
-  ...Object.fromEntries([2,5,10,20].map(n=>["T"+n, {h:`投信近${n}日買超合計（張）`, v:r=>lots(r["T"+n])+(trustMeta()?.pending?"（待更新）":""), c:r=>cls(r["T"+n]), x:r=>r["T"+n]==null?"":Math.round(r["T"+n]/1000)}])),
+  ...Object.fromEntries([2,5,10,20].map(n=>["T"+n, {h:`投信近${n}日買超合計（張）`, v:r=>lots(r["T"+n])+(trustMeta(n)?.pending?"（待更新）":""), c:r=>cls(r["T"+n]), x:r=>r["T"+n]==null?"":Math.round(r["T"+n]/1000)}])),
   dispP:{h:"處置期間",l:1,v:r=>r.disp?`${fmtD(r.disp.start)}～${fmtD(r.disp.end)}`:"—"},
   dispK:{h:"處置措施",l:1,v:r=>r.disp?.kind||"—"},
   pmO:{h:"上月開盤",v:r=>nf(r.pmO)}, pmC:{h:"上月收盤",v:r=>nf(r.pmC)}, cmO:{h:"當月開盤",v:r=>nf(r.cmO)},
@@ -341,13 +344,15 @@ const COLDEF = {
   mn:{h:"MACD歷史筆數",v:r=>r.mn??"—"},
 };
 const trustN = k => STRATS.find(s=>s.k===k)?.tn;  // 投信近 N 日買超前 50 名的天數；其他組為 undefined
-const trustMeta = () => DATA?.trustTop?.[cur];
+const trustMeta = n => Object.values(DATA?.trustTop||{}).find(m=>m.n===n);
+const trustName = k => STRATS.find(s=>s.k===k).n;
 const BASE_COLS = ["name","mkt","c","chg","ma5","ma5p","o","h","hp","vol","volp","vinc","athNew","athp"];
 
 // ---------- 狀態 ----------
 let DATA = null, cur = "picks", LIST = [], shown = 0, STATIC = false, deferredPrompt = null, GEN = "";
 let LASTFETCH = null, LATEST = null;  // 最近一次暫行版結果、最新交易日（判斷「今天資料不完整未發布」）
 const PAGE = 40;
+const WEB_VER = "__WEB_VER__";  // build.py 發布時填入介面版本；dates.json 帶最新版本，不同就自動換新版
 const mq = window.matchMedia("(max-width:640px)");
 const store = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v==null ? d : JSON.parse(v);}catch(e){ return d; } },
@@ -371,6 +376,7 @@ function extraCols(){
     if (s.macd) extra.push(...MACD_COLS);
   } else extra = [...(STRATS.find(s=>s.k===cur)?.cols||[])];
   if ($("#addTrust").checked) extra.push("F","Fp","F2");
+  if ($("#trustTop").value) extra.push("T"+trustN($("#trustTop").value));
   return [...new Set(extra)];
 }
 function columns(){
@@ -384,7 +390,7 @@ function columns(){
 function compute(k, collect){
   const q = $("#q").value.trim().toLowerCase(), mkt = $("#mkt").value;
   const minC = parseFloat($("#minClose").value), minV = $("#minVinc").value.trim()===""?null:parseFloat($("#minVinc").value);
-  const trust = $("#addTrust").checked;
+  const trust = $("#addTrust").checked, tt = $("#trustTop").value;
   const o = {base:0, missing:0, yes:[], und:[], yesT:0, undT:0, yesA:0, undA:0};
   for (const r of DATA.rows){
     if (mkt && r.mkt !== mkt) continue;
@@ -393,6 +399,7 @@ function compute(k, collect){
     if (isFinite(minC) && r.c < minC) continue;
     o.base++;
     const conds = [stratFlag(r, k)];
+    if (tt) conds.push(r.f[tt]);
     if (minV != null && isFinite(minV)) conds.push(r.vinc==null ? null : r.vinc >= minV);
     const a = AND(conds), b = AND([a, r.f.c8]);
     if (a===true) o.yesA++; else if (a==null) o.undA++;
@@ -419,23 +426,23 @@ function summaryCard(n, sub){
     <div class="bigcount"><b>${n}</b><span>檔</span></div>`;
 }
 
-function trustPeriod(){
-  const m = trustMeta(); if (!m) return "";
-  if (!m.to) return `<b class="pend">投信報表有缺或歷史不足 ${m.n} 個交易日，未判定、暫不排名</b>`;
-  return `統計期間 ${fmtD(m.from)}～${fmtD(m.to)}（${m.n} 個交易日）` + (m.pending ? `，<b class="pend">${fmtD(DATA.date)} 投信尚未公布，待更新</b>` : "");
+function trustPeriod(n){
+  const m = trustMeta(n); if (!m) return "";
+  if (!m.to) return `<b class="pend">投信近 ${n} 日：投信報表有缺或歷史不足 ${m.n} 個交易日，未判定、暫不排名</b>`;
+  return `投信近 ${n} 日買超統計期間 ${fmtD(m.from)}～${fmtD(m.to)}` + (m.pending ? `，<b class="pend">${fmtD(DATA.date)} 投信尚未公布，待更新</b>` : "");
 }
 
 function run(){
   if (!DATA) return;
   updateBadges();
   if (cur === "picks"){ summaryCard((DATA.picks||[]).length, ""); return renderPicks(); }
-  const res = compute(cur, true), trust = $("#addTrust").checked;
+  const res = compute(cur, true), trust = $("#addTrust").checked, tt = $("#trustTop").value;
   let list = res.yes.map(r=>({...r,_und:false}));
   if (cur === "s7") list = list.concat(res.und.map(r=>({...r,_und:true})));  // 出關：當日無成交者列「待補」待核對
   sortList(list);
   LIST = list;
   const und = trust ? res.undT : res.undA;
-  summaryCard(trust ? res.yesT : res.yesA, [trustPeriod(), trust ? "已另加：投信最近兩日各自買超" : ""].filter(Boolean).join("<br>"));
+  summaryCard(trust ? res.yesT : res.yesA, [...columns().filter(c=>/^T\d+$/.test(c)).map(c=>trustPeriod(+c.slice(1))), tt ? `已另加：${trustName(tt)}` : "", trust ? "已另加：投信最近兩日各自買超" : ""].filter(Boolean).join("<br>"));
   $("#counts").innerHTML = `符合目前條件：未另加投信 <b>${res.yesA}</b> 檔｜另加投信連兩日買超 <b>${res.yesT}</b> 檔`
     + (und ? `｜<span class="pend">${cur==="s7" ? `待補 ${und} 檔（當日無成交，待核對是否順延）` : `未判定 ${und} 檔（資料不足，不等於不成立）`}</span>` : "")
     + `｜通過共同篩選 ${res.base} 檔｜無收盤價 ${res.missing} 檔`;
@@ -544,7 +551,7 @@ function exportCsv(){
   const lines = [[...cols.map(k=>COLDEF[k].h), "判定"].map(csvq).join(",")];
   for (const r of LIST) lines.push([...cols.map(k=>raw(k)(r)), r._und?undLabel():"符合"].map(csvq).join(","));
   const sname = cur==="custom" ? ($("#comboSel").value || "自訂條件") : STRATS.find(s=>s.k===cur).n;
-  const meta = `# 資料日期 ${fmtD(DATA.date)}${DATA.status?.provisional?"（暫行）":""}，策略 ${sname}，最低收盤價 ${$("#minClose").value}，市場 ${$("#mkt").value||"全部"}，${$("#addTrust").checked?"另加投信連兩日買超":"未另加投信"}`;
+  const meta = `# 資料日期 ${fmtD(DATA.date)}${DATA.status?.provisional?"（暫行）":""}，策略 ${sname}，最低收盤價 ${$("#minClose").value}，市場 ${$("#mkt").value||"全部"}，${$("#addTrust").checked?"另加投信連兩日買超":"未另加投信"}${$("#trustTop").value?`，另加${trustName($("#trustTop").value)}`:""}`;
   download(`台股篩選_${sname}_${DATA.date}.csv`, meta+"\n"+lines.join("\n"));
 }
 
@@ -599,6 +606,7 @@ async function loadDates(keep){
   }).join("");
   if (keep && prev && j.dates.some(d=>d.date===prev)) sel.value = prev;
   if (STATIC) GEN = j.generatedAt || "";
+  if (reloadIfOld(j.webVer)) return 0;
   LASTFETCH = j.lastFetch || null; LATEST = j.dates.length ? j.dates[0].date : null;
   if (STATIC){ $("#jobMsg").textContent = j.generatedAt ? `資料更新於 ${j.generatedAt}；交易日約 13:35 發布 13:30 收盤價（收盤撮合後的即時行情）、官方報表公布後再核對，之後自動補齊投信與處置。` : ""; return j.dates.length; }
   $("#btnUpdate").textContent = "更新資料";
@@ -606,6 +614,26 @@ async function loadDates(keep){
   if (j.job?.running) setTimeout(pollJob, 1500);
   return j.dates.length;
 }
+// 介面有新版 → 重新載入（同一版只試一次，避免一直重載）；自訂條件的勾選先記下來，載入後還原
+function reloadIfOld(ver){
+  if (!STATIC || !ver || WEB_VER.startsWith("__") || ver === WEB_VER) return false;
+  try { if (sessionStorage.getItem("tw-ver-tried") === ver) return false;
+    sessionStorage.setItem("tw-ver-tried", ver); sessionStorage.setItem("tw-resume", JSON.stringify(customSel())); } catch(e){ return false; }
+  location.reload(); return true;
+}
+let checkedAt = Date.now();
+async function checkNew(){  // 從背景切回來時：介面換新版就重載，只有資料更新就原地換資料
+  if (!STATIC || document.visibilityState !== "visible" || Date.now() - checkedAt < 5000) return;
+  checkedAt = Date.now();
+  try {
+    const j = await (await fetch("data/dates.json", {cache:"no-store"})).json();
+    if (reloadIfOld(j.webVer) || !j.generatedAt || j.generatedAt === GEN) return;
+    const atLatest = $("#date").value === LATEST;
+    await loadDates(!atLatest); await loadScreen();
+  } catch(e){}
+}
+document.addEventListener("visibilitychange", checkNew);
+window.addEventListener("pageshow", e=>{ if (e.persisted) checkNew(); });
 async function loadScreen(){
   const d = $("#date").value;
   if (!d) { $("#statusPill").textContent = "尚無資料。"; return; }
@@ -632,10 +660,10 @@ function buildUI(){
   $("#condGrid").innerHTML = CONDS.map((c,i)=>`<label><input type="checkbox" id="cb_${c.k}">${i+1}. ${c.n}</label>`).join("");
   document.querySelectorAll(".scard").forEach(t=>{ t.onclick=()=>selectStrat(t.dataset.k); t.onkeydown=e=>{ if(e.key==="Enter") selectStrat(t.dataset.k); }; });
   ["q","minClose","minVinc"].forEach(id=>$("#"+id).addEventListener("input", run));
-  ["mkt","addTrust","sort","macdSel"].forEach(id=>$("#"+id).addEventListener("change", run));
+  ["mkt","addTrust","trustTop","sort","macdSel"].forEach(id=>$("#"+id).addEventListener("change", run));
   CONDS.forEach(c=>$("#cb_"+c.k).addEventListener("change", run));
   $("#date").onchange = loadScreen;
-  $("#btnReset").onclick = ()=>{ $("#q").value=""; $("#mkt").value=""; $("#minClose").value=100; $("#minVinc").value=""; $("#addTrust").checked=false; $("#sort").value=defaultSort(cur); run(); };
+  $("#btnReset").onclick = ()=>{ $("#q").value=""; $("#mkt").value=""; $("#minClose").value=100; $("#minVinc").value=""; $("#addTrust").checked=false; $("#trustTop").value=""; $("#sort").value=defaultSort(cur); run(); };
   $("#btnExport").onclick = exportCsv;
   $("#btnUpdate").onclick = async ()=>{ if (STATIC) return location.reload(); await fetch("api/update",{method:"POST"}); pollJob(); };
   $("#btnA2HS").onclick = async ()=>{
@@ -655,6 +683,8 @@ function buildUI(){
   };
   $("#btnDel").onclick = ()=>{ const n = $("#comboSel").value; if (!n) return; if (!confirm(`刪除組合「${n}」？`)) return; delete combos[n]; store.set("tw-screener-combos", combos); fillCombos(""); };
   fillCombos("");
+  try { const c = JSON.parse(sessionStorage.getItem("tw-resume")); sessionStorage.removeItem("tw-resume");
+    if (c) { CONDS.forEach(x=>$("#cb_"+x.k).checked = c.conds.includes(x.k)); $("#macdSel").value = c.macd||""; } } catch(e){}
 }
 function fillCombos(sel){
   $("#comboSel").innerHTML = `<option value="">—</option>`+Object.keys(combos).map(n=>`<option>${esc(n)}</option>`).join("");
@@ -680,7 +710,7 @@ $("#foot").innerHTML = `<p>各策略獨立篩選，不把所有條件疊在一�
 
 buildUI();
 selectStrat(STRATS.some(s=>s.k===store.get("tw-screener-strat","")) ? store.get("tw-screener-strat","") : "picks", true);
-loadDates(false).then(n=>{ if (n) loadScreen(); else $("#statusPill").textContent = "尚無資料，請按「更新資料」（首次約需 20–30 分鐘回補歷史）。"; })
+loadDates(false).then(n=>{ if (n) loadScreen(); else if (!STATIC) $("#statusPill").textContent = "尚無資料，請按「更新資料」（首次約需 20–30 分鐘回補歷史）。"; })
   .catch(()=>{ $("#statusPill").textContent = "無法載入資料：請確認網路連線（本機版請確認「啟動篩選平台.bat」正在執行）。"; });
 if (!mq.matches && location.hostname.match(/^(localhost|127\.|192\.168\.|10\.)/)) fetch("api/info").then(r=>r.json()).then(j=>{
   if (j.lan?.length) $("#foot").insertAdjacentHTML("afterbegin", `<p style="color:var(--ink)">📱 手機（同一個 Wi‑Fi）可開啟：<b>${j.lan.map(esc).join("　或　")}</b></p>`);
