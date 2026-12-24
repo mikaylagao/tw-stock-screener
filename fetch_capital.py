@@ -61,9 +61,10 @@ def main():
         db["asOf"][mkt] = today
         print(f"{mkt} {len(got)} 檔", flush=True)
     db["stocks"] = dict(sorted(db["stocks"].items()))
-    with open(FILE + ".tmp", "w", encoding="utf-8") as fh:
+    tmp = os.path.join(BASE, ".capital.tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(db, fh, ensure_ascii=False, separators=(",", ":"))
-    os.replace(FILE + ".tmp", FILE)
+    os.replace(tmp, FILE)
     return bad
 
 

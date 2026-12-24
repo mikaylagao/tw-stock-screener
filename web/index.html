@@ -238,7 +238,7 @@ dialog ol{padding-left:20px;margin:6px 0 14px;line-height:1.8}
           <option value="code">股票代號</option>
         </select></div>
       <label class="chk f c3 half"><input type="checkbox" id="addTrust">另加投信連兩日買超</label>
-      <div class="f c4 full"><label for="trustTop">另加投信買超最多前50名</label>
+      <div class="f c4 full"><label for="trustTop">另加投信買超最多前50名（資本額未滿100億）</label>
         <select id="trustTop"><option value="">不限</option><option value="s17">投信2日買超前50名</option><option value="s18">投信5日買超前50名</option><option value="s19">投信10日買超前50名</option><option value="s20">投信20日買超前50名</option></select></div>
       <div class="btns f c3 full" style="flex-direction:row"><button id="btnReset">重設篩選</button><button id="btnExport" class="primary">匯出目前名單</button></div>
     </div>
@@ -273,10 +273,10 @@ const STRATS = [
   {k:"s4", n:"五日線上揚・量縮一半", d:"今日五日線高於昨日五日線，且今日成交量 ≤ 昨日的一半。", cols:[]},
   {k:"s3", n:"紅K收十字", d:"前一交易日為紅K（收盤價高於開盤價）或一開盤就鎖漲停，且今日開盤價＝收盤價（嚴格相等）。", cols:["op","cp"]},
   {k:"s6", n:"投信連兩日買超", d:"投信今日與前一交易日各自買超（不是只看兩日合計）。", cols:["F","Fp","F2"]},
-  {k:"s17", n:"投信2日買超最多前50名", d:"最近 2 個交易日投信買賣超張數相加（買超減賣超），取收盤價 ≥ 100 元、合計為買超的前 50 檔，依買超數量由多到少排；同數量者收盤價高的排前面。", cols:["T2"], tn:2},
-  {k:"s18", n:"投信5日買超最多前50名", d:"最近 5 個交易日投信買賣超張數相加（買超減賣超），取收盤價 ≥ 100 元、合計為買超的前 50 檔，依買超數量由多到少排；同數量者收盤價高的排前面。", cols:["T5"], tn:5},
-  {k:"s19", n:"投信10日買超最多前50名", d:"最近 10 個交易日投信買賣超張數相加（買超減賣超），取收盤價 ≥ 100 元、合計為買超的前 50 檔，依買超數量由多到少排；同數量者收盤價高的排前面。", cols:["T10"], tn:10},
-  {k:"s20", n:"投信20日買超最多前50名", d:"最近 20 個交易日投信買賣超張數相加（買超減賣超），取收盤價 ≥ 100 元、合計為買超的前 50 檔，依買超數量由多到少排；同數量者收盤價高的排前面。", cols:["T20"], tn:20},
+  {k:"s17", n:"投信2日買超最多前50名", d:"只列實收資本額未滿 100 億元的公司（100 億以上已剔除）。最近 2 個交易日投信買賣超張數相加（買超減賣超），取收盤價 ≥ 100 元、合計為買超的前 50 檔，依買超數量由多到少排；同數量者收盤價高的排前面。", cols:["T2","cap"], tn:2},
+  {k:"s18", n:"投信5日買超最多前50名", d:"只列實收資本額未滿 100 億元的公司（100 億以上已剔除）。最近 5 個交易日投信買賣超張數相加（買超減賣超），取收盤價 ≥ 100 元、合計為買超的前 50 檔，依買超數量由多到少排；同數量者收盤價高的排前面。", cols:["T5","cap"], tn:5},
+  {k:"s19", n:"投信10日買超最多前50名", d:"只列實收資本額未滿 100 億元的公司（100 億以上已剔除）。最近 10 個交易日投信買賣超張數相加（買超減賣超），取收盤價 ≥ 100 元、合計為買超的前 50 檔，依買超數量由多到少排；同數量者收盤價高的排前面。", cols:["T10","cap"], tn:10},
+  {k:"s20", n:"投信20日買超最多前50名", d:"只列實收資本額未滿 100 億元的公司（100 億以上已剔除）。最近 20 個交易日投信買賣超張數相加（買超減賣超），取收盤價 ≥ 100 元、合計為買超的前 50 檔，依買超數量由多到少排；同數量者收盤價高的排前面。", cols:["T20","cap"], tn:20},
   {k:"s12", n:"成交量放大一倍以上", d:"今日成交量大於或等於前一交易日的 2 倍（≥ 2 倍）。", cols:[]},
   {k:"s7", n:"下一交易日出關", d:"官方處置公告最後適用日為今日，預計下一交易日解除；已排除截至今日已公告的再次處置與延長，當日無成交者列為待核對。", cols:["dispP","dispK"]},
   {k:"s13", n:"創上市以來歷史新高", d:"今日最高價高於該股上市以來（含資料起點前）所有交易日的最高價（未還原價格）。歷史基準來自 data/ath_base.json；尚無基準的個股不列入。", cols:[]},
@@ -300,7 +300,7 @@ const CONDS = [
   {k:"c10", n:"低點大於等於前日且成交量減少", cols:["l","lp"]},
   {k:"c11", n:"今日成交量 ≥ 前日 2 倍", cols:[]},
   {k:"c12", n:"創上市以來歷史新高", cols:[]},
-  ...[["s17",2],["s18",5],["s19",10],["s20",20]].map(([k,n])=>({k, n:`投信${n}日買超最多前50名`, cols:["T"+n]})),
+  ...[["s17",2],["s18",5],["s19",10],["s20",20]].map(([k,n])=>({k, n:`投信${n}日買超最多前50名（資本額未滿100億）`, cols:["T"+n,"cap"]})),
 ];
 const MACD_COLS = ["dif","dea","histp","hist","mn"];
 
@@ -336,6 +336,7 @@ const COLDEF = {
   Fp:{h:"投信前日（張）",v:r=>lots(r.Fp)+pendTag(r),c:r=>cls(r.Fp),x:r=>r.Fp==null?"":Math.round(r.Fp/1000)},
   F2:{h:"投信兩日合計（張）",v:r=>r.F==null||r.Fp==null?"—":lots(r.F+r.Fp)+pendTag(r),c:r=>cls((r.F??0)+(r.Fp??0))},
   ...Object.fromEntries([2,5,10,20].map(n=>["T"+n, {h:`投信近${n}日買超合計（張）`, v:r=>lots(r["T"+n])+(trustMeta(n)?.pending?"（待更新）":""), c:r=>cls(r["T"+n]), x:r=>r["T"+n]==null?"":Math.round(r["T"+n]/1000)}])),
+  cap:{h:"資本額（億元）",v:r=>r.cap==null?"—":nf(r.cap/1e8)},
   dispP:{h:"處置期間",l:1,v:r=>r.disp?`${fmtD(r.disp.start)}～${fmtD(r.disp.end)}`:"—"},
   dispK:{h:"處置措施",l:1,v:r=>r.disp?.kind||"—"},
   pmO:{h:"上月開盤",v:r=>nf(r.pmO)}, pmC:{h:"上月收盤",v:r=>nf(r.pmC)}, cmO:{h:"當月開盤",v:r=>nf(r.cmO)},
@@ -376,12 +377,12 @@ function extraCols(){
     if (s.macd) extra.push(...MACD_COLS);
   } else extra = [...(STRATS.find(s=>s.k===cur)?.cols||[])];
   if ($("#addTrust").checked) extra.push("F","Fp","F2");
-  if ($("#trustTop").value) extra.push("T"+trustN($("#trustTop").value));
+  if ($("#trustTop").value) extra.push("T"+trustN($("#trustTop").value), "cap");
   return [...new Set(extra)];
 }
 function columns(){
   const cols = [...BASE_COLS, ...extraCols()], n = trustN(cur);
-  if (n){ cols.splice(cols.indexOf("T"+n), 1); cols.splice(cols.indexOf("chg")+1, 0, "T"+n); }  // 名次依據放在漲跌幅後面
+  if (n){ ["T"+n,"cap"].forEach(c=>cols.splice(cols.indexOf(c), 1)); cols.splice(cols.indexOf("chg")+1, 0, "T"+n, "cap"); }  // 名次依據放在漲跌幅後面
   if (/^s\d+$/.test(cur) && !n) cols.push("last");
   return cols;
 }
@@ -429,8 +430,10 @@ function summaryCard(n, sub){
 function trustPeriod(n){
   const m = trustMeta(n); if (!m) return "";
   if (!m.to) return `<b class="pend">投信近 ${n} 日：投信報表有缺或歷史不足 ${m.n} 個交易日，未判定、暫不排名</b>`;
-  return `投信近 ${n} 日買超統計期間 ${fmtD(m.from)}～${fmtD(m.to)}` + (m.pending ? `，<b class="pend">${fmtD(DATA.date)} 投信尚未公布，待更新</b>` : "");
+  return `投信近 ${n} 日買超統計期間 ${fmtD(m.from)}～${fmtD(m.to)}` + (m.pending ? `，<b class="pend">${fmtD(DATA.date)} 投信尚未公布，待更新</b>` : "")
+    + (!m.capAsOf ? `，<b class="pend">缺資本額資料，暫不排名</b>` : (m.capUnknown||[]).length ? `，<b class="pend">查不到資本額、未列入：${m.capUnknown.map(esc).join("、")}</b>` : "");
 }
+const capNote = () => { const m = Object.values(DATA?.trustTop||{})[0]; return m?.capAsOf ? `資本額採 ${fmtD(m.capAsOf)} 官方公司基本資料，查過去日期也用同一份` : ""; };
 
 function run(){
   if (!DATA) return;
@@ -442,7 +445,7 @@ function run(){
   sortList(list);
   LIST = list;
   const und = trust ? res.undT : res.undA;
-  summaryCard(trust ? res.yesT : res.yesA, [...columns().filter(c=>/^T\d+$/.test(c)).map(c=>trustPeriod(+c.slice(1))), tt ? `已另加：${trustName(tt)}` : "", trust ? "已另加：投信最近兩日各自買超" : ""].filter(Boolean).join("<br>"));
+  summaryCard(trust ? res.yesT : res.yesA, [...columns().filter(c=>/^T\d+$/.test(c)).map(c=>trustPeriod(+c.slice(1))), columns().includes("cap") ? capNote() : "", tt ? `已另加：${trustName(tt)}` : "", trust ? "已另加：投信最近兩日各自買超" : ""].filter(Boolean).join("<br>"));
   $("#counts").innerHTML = `符合目前條件：未另加投信 <b>${res.yesA}</b> 檔｜另加投信連兩日買超 <b>${res.yesT}</b> 檔`
     + (und ? `｜<span class="pend">${cur==="s7" ? `待補 ${und} 檔（當日無成交，待核對是否順延）` : `未判定 ${und} 檔（資料不足，不等於不成立）`}</span>` : "")
     + `｜通過共同篩選 ${res.base} 檔｜無收盤價 ${res.missing} 檔`;
