@@ -346,6 +346,7 @@ class Engine:
         lp_ = bp[4] if bp else None
         vp = bp[6] if bp else None
         cp = bp[5] if bp else None
+        op = bp[2] if bp else None
         traded = c is not None
         ref = round(c - chg, 4) if (c is not None and chg is not None) else None
         chg_pct = (c / ref - 1) * 100 if ref else None
@@ -440,10 +441,10 @@ class Engine:
         disp, dinfo = self._disposal(code, i, traded and v is not None and v > 0)
         f = dict(c1=c1, c2=c2, c3=c3, c4=c4, c5=c5, c6=c6, c7=c7, c8=c8, c9=c9, c10=c10, c11=c11, c12=c12,
                  luPrev=lu_prev, mS=mS, mG=mG, mT=mT, disp=disp)
-        f.update(s1=c1, s2=AND(c3, c7), s3=AND(lu_prev, c4), s4=AND(c5, c6), s5=c10, s6=c8,
+        f.update(s1=c1, s2=AND(c3, c7), s3=AND(gt(cp, op), c4), s4=AND(c5, c6), s5=c10, s6=c8,
                  s7=disp, s8=c9, s9=mS, s10=mG, s11=mT, s12=c11, s13=c12, s14=None)
         return dict(code=code, name=name, mkt=mkt, o=o, h=h, l=l, c=c, v=v, ref=ref, chg=chg_pct,
-                    hp=hp, lp=lp_, vp=vp, lu20n=lu20n, athp=athp, ma5=ma5, ma5p=ma5p, vinc=vinc, lu20d=lu20d,
+                    hp=hp, lp=lp_, op=op, cp=cp, vp=vp, lu20n=lu20n, athp=athp, ma5=ma5, ma5p=ma5p, vinc=vinc, lu20d=lu20d,
                     limit=P["limit_px"][i], F=F, Fp=Fp, Fsrc=Fsrc, pmO=pmO, pmC=pmC, cmO=cmO,
                     dif=dif, dea=dea, hist=hist, histp=histp, mn=mn, disp=dinfo, f=f)
 
