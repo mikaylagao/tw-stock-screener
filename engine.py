@@ -356,6 +356,9 @@ class Engine:
         def gt(a, b_):
             return None if a is None or b_ is None else a > b_
 
+        def ge(a, b_):  # 大於等於（含相等；容許浮點誤差）
+            return None if a is None or b_ is None else a >= b_ - TOL
+
         c1 = gt(h, hp)
         c2 = gt(v, vp)
         # 近 20 個交易日曾收盤漲停
@@ -419,7 +422,8 @@ class Engine:
         else:
             ref_h = max([x for x in (base_h, prior) if x is not None], default=None)
             c12 = None if ref_h is None else h > ref_h
-        c10 = AND(gt(l, lp_), None if (v is None or vp is None) else v < vp)
+        # 低點墊高・量縮：今日最低價 ≥ 前一交易日最低價，且今日量 < 前一交易日
+        c10 = AND(ge(l, lp_), None if (v is None or vp is None) else v < vp)
         lu_prev = P["lim"][i - 1] if (i > 0 and bp) else None
         # MACD
         k = P["pos"].get(i)
