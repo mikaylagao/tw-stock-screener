@@ -15,9 +15,13 @@ TOL = 1e-8
 MACD_MIN = 120
 
 COND_KEYS = ["c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9", "c10", "c11", "c12", "luPrev", "mS", "mG", "mT", "disp"]
-STRAT_KEYS = [f"s{i}" for i in range(1, 17)]
+STRAT_KEYS = [f"s{i}" for i in range(1, 21)]
 TOP_LU20 = 50  # s14：近 20 日收盤漲停次數前 N 名
 TOP_LU20_MIN_CLOSE = 100  # s14：先篩收盤價 ≥ 100 元，再取前 N 名
+TRUST_TOP = {"s17": 2, "s18": 5, "s19": 10, "s20": 20}  # 投信近 N 個交易日合計淨買超前 50 名
+TOP_TRUST = 50
+TOP_TRUST_MIN_CLOSE = 100  # 先篩收盤價 ≥ 100 元，再取前 50 名
+RANK_KEYS = {"s14", *TRUST_TOP}  # 需與其他股票比較名次，於 screen() 才判定（逐日條件字串中一律為未判定）
 ALL_KEYS = COND_KEYS + STRAT_KEYS
 ENC = {True: "1", False: "0", None: "?"}
 PICKS_NOTICE = "照你的條件篩：近20日漲停過、由弱轉強、沒破前低、量縮、外資＋投信買超、位階不高。回測 2026/5/11～12/16：買進名單隔日平均 -0.18%、五日 -0.75%，和全部股票（-0.14%、-0.84%）差不多，目前看不出優勢；跌破防守價就出場。這是篩選工具，不是投資建議。"
@@ -312,6 +316,64 @@ class Engine:
             return None
         return (i - 1, i - 2)
 
+    def _trust_window(self, i, n):
+        """投信近 n 個交易日的統計期間 [起, 迄] 索引。
+
+        兩市場當日投信都公布才含當日；否則迄日用前一交易日並標示待更新（兩市場用同一期間，名次才能比較）。
+        期間內任一天、任一市場的投信報表缺 → 回傳 None（未判定，不當成 0）。
+        """
+        pending = not all(self.inst_ok[i])
+        end = i - 1 if pending else i
+        start = end - n + 1
+        if start < 0 or not all(all(self.inst_ok[j]) for j in range(start, end + 1)):
+            return None, pending
+        return (start, end), pending
+
+    def _trust_absent(self, code, j, mkt):
+        """報表有出但個股未列出：官方報表只列當天三大法人有買賣的股票，未列出＝投信當天沒有買賣（0 股）。
+
+        該日報表檔數明顯短少時，無法分辨是沒買賣還是漏抓 → None（未判定）。
+        """
+        b = self.bars[code][j]
+        k = "inst_twse" if (b[0] if b else mkt) == "上市" else "inst_tpex"
+        n, exp = self.status[self.days[j]]["cover"][k]
+        return None if exp and n < exp * self.COVER_MIN[k] else 0
+
+    def _trust_sums(self, code, end, spans, mkt):
+        """截至 end（含）往前各期間的投信買賣超股數合計（淨額）；期間內有未判定的日子則為 None。"""
+        it, tot, out = self.inst.get(code, {}), 0, {}
+        far = max(spans)
+        for k in range(1, far + 1):
+            j = end - k + 1
+            v = it[j] if j in it else self._trust_absent(code, j, mkt)
+            if v is None:
+                break
+            tot += v
+            if k in spans:
+                out[k] = tot
+        return out
+
+    def _rank_trust(self, rows, i):
+        """s17～s20：收盤價 ≥100 元、近 N 日投信合計淨買超 > 0，取數量最多的前 50 檔；同數量收盤價高者在前。"""
+        wins = {n: self._trust_window(i, n) for n in TRUST_TOP.values()}
+        spans = {n: w[1] for n, (w, _) in wins.items() if w}  # 各期間迄日相同，一次累加算完
+        allsum = {r["code"]: self._trust_sums(r["code"], max(spans.values()), set(spans), r["mkt"]) if spans else {} for r in rows}
+        meta = {}
+        for sk, n in TRUST_TOP.items():
+            win, pending = wins[n]
+            meta[sk] = {"n": n, "from": self.days[win[0]] if win else None, "to": self.days[win[1]] if win else None,
+                        "pending": pending}
+            sums = {c: x.get(n) for c, x in allsum.items()}
+            cand = sorted((r for r in rows if (sums[r["code"]] or 0) > 0 and r["c"] is not None and r["c"] >= TOP_TRUST_MIN_CLOSE),
+                          key=lambda r: (-sums[r["code"]], -r["c"], r["code"]))
+            top = {r["code"] for r in cand[:TOP_TRUST]}
+            for r in rows:
+                t = sums[r["code"]]
+                r["f"][sk] = None if t is None else r["code"] in top
+                if r["code"] in top:
+                    r[f"T{n}"] = t  # 只有上榜的股票附合計股數，避免每日檔變大
+        return meta
+
     def _prev_month_covered(self, ym_prev):
         """資料起點是否涵蓋上個月第一個交易日。"""
         y, m = int(ym_prev[:4]), int(ym_prev[4:])
@@ -452,7 +514,7 @@ class Engine:
         f = dict(c1=c1, c2=c2, c3=c3, c4=c4, c5=c5, c6=c6, c7=c7, c8=c8, c9=c9, c10=c10, c11=c11, c12=c12,
                  luPrev=lu_prev, mS=mS, mG=mG, mT=mT, disp=disp)
         f.update(s1=c1, s2=AND(c3, c7), s3=AND(OR(gt(cp, op), lu_prev), c4), s4=AND(c5, c6), s5=c10, s6=c8,
-                 s7=disp, s8=c9, s9=mS, s10=mG, s11=mT, s12=c11, s13=c12, s14=None,
+                 s7=disp, s8=c9, s9=mS, s10=mG, s11=mT, s12=c11, s13=c12, **{k: None for k in RANK_KEYS},
                  s15=AND(c1, gt(o, c)),  # 突破收黑K：今日最高 > 前日最高，且今日收盤 < 今日開盤
                  s16=AND(gt(hp, hpp), gt(hp, h), gt(l, lp_)))  # 突破後回測：昨日最高 > 前天最高、今日最高 < 昨日最高、今日最低 > 昨日最低
         return dict(code=code, name=name, mkt=mkt, o=o, h=h, l=l, c=c, v=v, ref=ref, chg=chg_pct,
@@ -477,6 +539,8 @@ class Engine:
                 if r["f"][sk] is True:  # 含當天
                     last[sk] = date
                     continue
+                if sk in RANK_KEYS:
+                    continue
                 for j in range(i - 1, -1, -1):
                     if fs[j] and fs[j][pos] == "1":
                         last[sk] = self.days[j]
@@ -496,12 +560,14 @@ class Engine:
                 r["f"]["s14"] = None
             else:
                 r["f"]["s14"] = r["code"] in top
+        trust_top = self._rank_trust(rows, i)
         cov = self.disp_db.get("covered", {})
         picks, alerts, market, comment = self._picks(rows, date)
         return {
             "picksNotice": PICKS_NOTICE,
             "buyRules": [{"k": k, "n": n, "d": d} for k, n, d in self.BUY_RULES],
             "exitRules": [{"k": k, "n": n, "d": d} for k, n, d in self.EXIT_RULES],
+            "trustTop": trust_top,
             "picks": picks,
             "alerts": alerts,
             "market": market,

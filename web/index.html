@@ -271,6 +271,10 @@ const STRATS = [
   {k:"s4", n:"五日線上揚・量縮一半", d:"今日五日線高於昨日五日線，且今日成交量 ≤ 昨日的一半。", cols:[]},
   {k:"s3", n:"紅K收十字", d:"前一交易日為紅K（收盤價高於開盤價）或一開盤就鎖漲停，且今日開盤價＝收盤價（嚴格相等）。", cols:["op","cp"]},
   {k:"s6", n:"投信連兩日買超", d:"投信今日與前一交易日各自買超（不是只看兩日合計）。", cols:["F","Fp","F2"]},
+  {k:"s17", n:"投信2日買超最多前50名", d:"最近 2 個交易日投信買賣超張數相加（買超減賣超），取收盤價 ≥ 100 元、合計為買超的前 50 檔，依買超數量由多到少排；同數量者收盤價高的排前面。", cols:["T2"], tn:2},
+  {k:"s18", n:"投信5日買超最多前50名", d:"最近 5 個交易日投信買賣超張數相加（買超減賣超），取收盤價 ≥ 100 元、合計為買超的前 50 檔，依買超數量由多到少排；同數量者收盤價高的排前面。", cols:["T5"], tn:5},
+  {k:"s19", n:"投信10日買超最多前50名", d:"最近 10 個交易日投信買賣超張數相加（買超減賣超），取收盤價 ≥ 100 元、合計為買超的前 50 檔，依買超數量由多到少排；同數量者收盤價高的排前面。", cols:["T10"], tn:10},
+  {k:"s20", n:"投信20日買超最多前50名", d:"最近 20 個交易日投信買賣超張數相加（買超減賣超），取收盤價 ≥ 100 元、合計為買超的前 50 檔，依買超數量由多到少排；同數量者收盤價高的排前面。", cols:["T20"], tn:20},
   {k:"s12", n:"成交量放大一倍以上", d:"今日成交量大於或等於前一交易日的 2 倍（≥ 2 倍）。", cols:[]},
   {k:"s7", n:"下一交易日出關", d:"官方處置公告最後適用日為今日，預計下一交易日解除；已排除截至今日已公告的再次處置與延長，當日無成交者列為待核對。", cols:["dispP","dispK"]},
   {k:"s13", n:"創上市以來歷史新高", d:"今日最高價高於該股上市以來（含資料起點前）所有交易日的最高價（未還原價格）。歷史基準來自 data/ath_base.json；尚無基準的個股不列入。", cols:[]},
@@ -328,6 +332,7 @@ const COLDEF = {
   F:{h:"投信今日（張）",v:r=>lots(r.F)+pendTag(r),c:r=>cls(r.F),x:r=>r.F==null?"":Math.round(r.F/1000)},
   Fp:{h:"投信前日（張）",v:r=>lots(r.Fp)+pendTag(r),c:r=>cls(r.Fp),x:r=>r.Fp==null?"":Math.round(r.Fp/1000)},
   F2:{h:"投信兩日合計（張）",v:r=>r.F==null||r.Fp==null?"—":lots(r.F+r.Fp)+pendTag(r),c:r=>cls((r.F??0)+(r.Fp??0))},
+  ...Object.fromEntries([2,5,10,20].map(n=>["T"+n, {h:`投信近${n}日買超合計（張）`, v:r=>lots(r["T"+n])+(trustMeta()?.pending?"（待更新）":""), c:r=>cls(r["T"+n]), x:r=>r["T"+n]==null?"":Math.round(r["T"+n]/1000)}])),
   dispP:{h:"處置期間",l:1,v:r=>r.disp?`${fmtD(r.disp.start)}～${fmtD(r.disp.end)}`:"—"},
   dispK:{h:"處置措施",l:1,v:r=>r.disp?.kind||"—"},
   pmO:{h:"上月開盤",v:r=>nf(r.pmO)}, pmC:{h:"上月收盤",v:r=>nf(r.pmC)}, cmO:{h:"當月開盤",v:r=>nf(r.cmO)},
@@ -335,6 +340,8 @@ const COLDEF = {
   histp:{h:"昨日MACD柱",v:r=>nf4(r.histp),c:r=>cls(r.histp)}, hist:{h:"今日MACD柱",v:r=>nf4(r.hist),c:r=>cls(r.hist)},
   mn:{h:"MACD歷史筆數",v:r=>r.mn??"—"},
 };
+const trustN = k => STRATS.find(s=>s.k===k)?.tn;  // 投信近 N 日買超前 50 名的天數；其他組為 undefined
+const trustMeta = () => DATA?.trustTop?.[cur];
 const BASE_COLS = ["name","mkt","c","chg","ma5","ma5p","o","h","hp","vol","volp","vinc","athNew","athp"];
 
 // ---------- 狀態 ----------
@@ -367,8 +374,9 @@ function extraCols(){
   return [...new Set(extra)];
 }
 function columns(){
-  const cols = [...BASE_COLS, ...extraCols()];
-  if (/^s\d+$/.test(cur)) cols.push("last");
+  const cols = [...BASE_COLS, ...extraCols()], n = trustN(cur);
+  if (n){ cols.splice(cols.indexOf("T"+n), 1); cols.splice(cols.indexOf("chg")+1, 0, "T"+n); }  // 名次依據放在漲跌幅後面
+  if (/^s\d+$/.test(cur) && !n) cols.push("last");
   return cols;
 }
 
@@ -411,6 +419,12 @@ function summaryCard(n, sub){
     <div class="bigcount"><b>${n}</b><span>檔</span></div>`;
 }
 
+function trustPeriod(){
+  const m = trustMeta(); if (!m) return "";
+  if (!m.to) return `<b class="pend">投信報表有缺或歷史不足 ${m.n} 個交易日，未判定、暫不排名</b>`;
+  return `統計期間 ${fmtD(m.from)}～${fmtD(m.to)}（${m.n} 個交易日）` + (m.pending ? `，<b class="pend">${fmtD(DATA.date)} 投信尚未公布，待更新</b>` : "");
+}
+
 function run(){
   if (!DATA) return;
   updateBadges();
@@ -421,7 +435,7 @@ function run(){
   sortList(list);
   LIST = list;
   const und = trust ? res.undT : res.undA;
-  summaryCard(trust ? res.yesT : res.yesA, trust ? "已另加：投信最近兩日各自買超" : "");
+  summaryCard(trust ? res.yesT : res.yesA, [trustPeriod(), trust ? "已另加：投信最近兩日各自買超" : ""].filter(Boolean).join("<br>"));
   $("#counts").innerHTML = `符合目前條件：未另加投信 <b>${res.yesA}</b> 檔｜另加投信連兩日買超 <b>${res.yesT}</b> 檔`
     + (und ? `｜<span class="pend">${cur==="s7" ? `待補 ${und} 檔（當日無成交，待核對是否順延）` : `未判定 ${und} 檔（資料不足，不等於不成立）`}</span>` : "")
     + `｜通過共同篩選 ${res.base} 檔｜無收盤價 ${res.missing} 檔`;
@@ -434,6 +448,7 @@ function sortList(list){
     cDesc:(a,b)=>N(b.c)-N(a.c), cAsc:(a,b)=>(a.c??Infinity)-(b.c??Infinity), chg:(a,b)=>N(b.chg)-N(a.chg),
     vinc:(a,b)=>N(b.vinc)-N(a.vinc), vol:(a,b)=>N(b.v)-N(a.v), lu20n:(a,b)=>N(b.lu20n)-N(a.lu20n)||N(b.c)-N(a.c),
     trust:(a,b)=>N(b.F==null||b.Fp==null?null:b.F+b.Fp)-N(a.F==null||a.Fp==null?null:a.F+a.Fp),
+    tsum:(a,b)=>N(b["T"+trustN(cur)])-N(a["T"+trustN(cur)])||N(b.c)-N(a.c)||a.code.localeCompare(b.code),
     code:(a,b)=>a.code.localeCompare(b.code),
   }[s];
   list.sort((a,b)=> (a._und?1:0)-(b._und?1:0) || f(a,b));
@@ -444,7 +459,7 @@ function render(){ if (mq.matches) renderCards(true); else renderTable(); }
 
 function renderTable(){
   const cols = columns();
-  $("#tbl thead").innerHTML = "<tr>"+cols.map(k=>`<th class="${COLDEF[k].l?'l':''}">${COLDEF[k].h}${k==="c"&&$("#sort").value==="cDesc"?" ↓":""}</th>`).join("")+"</tr>";
+  $("#tbl thead").innerHTML = "<tr>"+cols.map(k=>`<th class="${COLDEF[k].l?'l':''}">${COLDEF[k].h}${(k==="c"&&$("#sort").value==="cDesc")||(k==="T"+trustN(cur)&&$("#sort").value==="tsum")?" ↓":""}</th>`).join("")+"</tr>";
   if (!LIST.length){ $("#tbl tbody").innerHTML = `<tr><td colspan="${cols.length}" class="empty">${emptyMsg()}</td></tr>`; return; }
   $("#tbl tbody").innerHTML = LIST.slice(0,3000).map(r=>`<tr class="${r._und?'und':''}">`+cols.map(k=>{
     const d = COLDEF[k];
@@ -645,10 +660,12 @@ function fillCombos(sel){
   $("#comboSel").innerHTML = `<option value="">—</option>`+Object.keys(combos).map(n=>`<option>${esc(n)}</option>`).join("");
   $("#comboSel").value = sel;
 }
-const defaultSort = k => k==="s14" ? "lu20n" : "cDesc";
+const defaultSort = k => k==="s14" ? "lu20n" : trustN(k) ? "tsum" : "cDesc";
 function selectStrat(k, noScroll){
   cur = k;
-  $("#sort").value = defaultSort(k);  // 預設收盤價由高到低；近20日漲停前50名依漲停次數多到少（同次數依收盤價）
+  $("#sort option[value=tsum]")?.remove();  // 這個排序只有投信買超前 50 名的四組才有
+  if (trustN(k)) $("#sort").insertAdjacentHTML("afterbegin", `<option value="tsum">投信近${trustN(k)}日買超：多到少</option>`);
+  $("#sort").value = defaultSort(k);  // 預設收盤價由高到低；近20日漲停前50名依漲停次數、投信買超前50名依買超數量，多到少（同數依收盤價）
   document.querySelectorAll(".scard").forEach(t=>t.classList.toggle("on", t.dataset.k===k));
   $("#customPanel").classList.toggle("on", k==="custom");
   document.body.classList.toggle("picksMode", k==="picks");
@@ -657,8 +674,8 @@ function selectStrat(k, noScroll){
   if (!noScroll && mq.matches) $("#summary").scrollIntoView({behavior:"smooth", block:"start"});
 }
 
-$("#foot").innerHTML = `<p>各策略獨立篩選，不把所有條件疊在一起。共同條件：收盤價 ≥ 最低收盤價（預設 100 元）、預設依收盤價由高到低排序。「今日」指所選資料日期，「前日」指前一交易日（非日曆昨天）。</p>
-<p>成交量（張）＝成交股數 ÷ 1,000；投信買超（張）＝投信買賣超股數 ÷ 1,000；量增幅＝（今日量 ÷ 前日量 − 1）× 100，前日量為 0 時標示無法計算；今日漲跌幅依當日參考價計算。收盤漲停：上櫃採櫃買中心公告之次日漲停價，上市以當日參考價 × 1.1 依升降單位捨去。MACD(12,26,9) 以未還原收盤價計算，EMA 以 SMA 初始化，柱體＝2 ×（DIF − 訊號線），不足 120 筆標示未判定。「前次符合日」為所選日期之前最近一次符合同一策略的交易日。資料不足一律列為未判定，不視為不成立。</p>
+$("#foot").innerHTML = `<p>各策略獨立篩選，不把所有條件疊在一起。共同條件：收盤價 ≥ 最低收盤價（預設 100 元）、預設依收盤價由高到低排序（近20日漲停前50名依漲停次數、投信買超前50名依買超數量）。「今日」指所選資料日期，「前日」指前一交易日（非日曆昨天）。</p>
+<p>成交量（張）＝成交股數 ÷ 1,000；投信買超（張）＝投信買賣超股數 ÷ 1,000；投信近 N 日買超為期間內每日買賣超相加，官方報表沒列出的股票代表當天投信沒有買賣；量增幅＝（今日量 ÷ 前日量 − 1）× 100，前日量為 0 時標示無法計算；今日漲跌幅依當日參考價計算。收盤漲停：上櫃採櫃買中心公告之次日漲停價，上市以當日參考價 × 1.1 依升降單位捨去。MACD(12,26,9) 以未還原收盤價計算，EMA 以 SMA 初始化，柱體＝2 ×（DIF − 訊號線），不足 120 筆標示未判定。「前次符合日」為所選日期之前最近一次符合同一策略的交易日。資料不足一律列為未判定，不視為不成立。</p>
 <p>資料來源：<a href="https://www.twse.com.tw/" style="color:inherit">臺灣證券交易所</a>、<a href="https://www.tpex.org.tw/" style="color:inherit">證券櫃檯買賣中心</a>。本工具僅供研究參考，非投資建議。</p>`;
 
 buildUI();
