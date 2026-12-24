@@ -264,10 +264,12 @@ const $ = s => document.querySelector(s);
 const STRATS = [
   {k:"picks", n:"★ 今日選股觀察", d:"買在跌不下去、賣在漲不上去：從技術面、籌碼面（外資＋投信）、大盤強弱、個股位階挑出買進名單與弱勢出場名單。", cols:[]},
   {k:"s2", n:"20日漲停破五日", d:"最近 20 個交易日至少一天收盤漲停，且今日收盤價低於五日線（不要求今天才剛跌破）。", cols:["lu20d","limit"]},
-  {k:"s5", n:"低點墊高・量縮", d:"今日最低價高於前一交易日最低價，且今日成交量小於前一交易日（相等不列入）。", cols:["l","lp"]},
-  {k:"s1", n:"突破增量", d:"今日最高價高於前一交易日最高價，且今日成交量大於前一交易日。", cols:[]},
+  {k:"s5", n:"低點墊高・量縮", d:"今日最低價大於或等於前一交易日最低價，且今日成交量小於前一交易日。", cols:["l","lp"]},
+  {k:"s1", n:"突破", d:"今日最高價高於前一交易日最高價，不看成交量（相等不列入）。", cols:[]},
+  {k:"s15", n:"突破收黑K", d:"今日最高價高於前一交易日最高價，但今日收盤價低於開盤價（相等不列入）。", cols:[]},
+  {k:"s16", n:"突破後回測", d:"昨日最高價高於前天最高價（昨日有突破），今日最高價低於昨日最高價，且今日最低價高於昨日最低價。昨日、前天指前一、前二個交易日；相等不列入。", cols:["hpp","l","lp"]},
   {k:"s4", n:"五日線上揚・量縮一半", d:"今日五日線高於昨日五日線，且今日成交量 ≤ 昨日的一半。", cols:[]},
-  {k:"s3", n:"漲停收十字", d:"前一交易日收盤漲停，且今日開盤價＝收盤價（嚴格相等）。", cols:["luPrev"]},
+  {k:"s3", n:"紅K收十字", d:"前一交易日為紅K（收盤價高於開盤價）或一開盤就鎖漲停，且今日開盤價＝收盤價（嚴格相等）。", cols:["op","cp"]},
   {k:"s6", n:"投信連兩日買超", d:"投信今日與前一交易日各自買超（不是只看兩日合計）。", cols:["F","Fp","F2"]},
   {k:"s12", n:"成交量放大一倍以上", d:"今日成交量大於或等於前一交易日的 2 倍（≥ 2 倍）。", cols:[]},
   {k:"s7", n:"下一交易日出關", d:"官方處置公告最後適用日為今日，預計下一交易日解除；已排除截至今日已公告的再次處置與延長，當日無成交者列為待核對。", cols:["dispP","dispK"]},
@@ -289,7 +291,7 @@ const CONDS = [
   {k:"c7", n:"今日收盤價低於五日線", cols:[]},
   {k:"c8", n:"投信最近兩日各自買超", cols:["F","Fp","F2"]},
   {k:"c9", n:"上月綠 K、當月截至資料日紅 K", cols:["pmO","pmC","cmO"]},
-  {k:"c10", n:"低點高於前日且成交量減少", cols:["l","lp"]},
+  {k:"c10", n:"低點大於等於前日且成交量減少", cols:["l","lp"]},
   {k:"c11", n:"今日成交量 ≥ 前日 2 倍", cols:[]},
   {k:"c12", n:"創上市以來歷史新高", cols:[]},
 ];
@@ -305,7 +307,7 @@ const cls = x => x==null ? "" : x>0 ? "up" : x<0 ? "dn" : "";
 const tri = v => v===true ? "是" : v===false ? "否" : "未判定";
 const esc = s => String(s).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
-const PROV_LABEL = "收盤後即時行情暫行版，15:30以官方資料校正";
+const PROV_LABEL = "13:30 收盤價（取自收盤撮合後的即時行情；官方報表公布後再核對）";
 const undLabel = () => cur==="s7" ? "待補" : "未判定";
 const pendTag = r => r.Fsrc ? "（待更新）" : "";
 
@@ -321,7 +323,8 @@ const COLDEF = {
   l:{h:"今日最低",v:r=>nf(r.l)}, lp:{h:"前日最低",v:r=>nf(r.lp)},
   lu20d:{h:"最近收盤漲停日",v:r=>fmtD(r.lu20d)}, limit:{h:"今日漲停價",v:r=>nf(r.limit)},
   lu20n:{h:"近20日漲停次數",v:r=>r.lu20n??"—"}, athp:{h:"上市以來前高",v:r=>nf(r.athp)}, athNew:{h:"創歷史新高",v:r=>tri(r.f.c12)},
-  luPrev:{h:"前日收盤漲停",v:r=>tri(r.f.luPrev)},
+  hpp:{h:"前天最高（前2日）",v:r=>nf(r.hpp)},
+  op:{h:"前日開盤",v:r=>nf(r.op)}, cp:{h:"前日收盤",v:r=>nf(r.cp)},
   F:{h:"投信今日（張）",v:r=>lots(r.F)+pendTag(r),c:r=>cls(r.F),x:r=>r.F==null?"":Math.round(r.F/1000)},
   Fp:{h:"投信前日（張）",v:r=>lots(r.Fp)+pendTag(r),c:r=>cls(r.Fp),x:r=>r.Fp==null?"":Math.round(r.Fp/1000)},
   F2:{h:"投信兩日合計（張）",v:r=>r.F==null||r.Fp==null?"—":lots(r.F+r.Fp)+pendTag(r),c:r=>cls((r.F??0)+(r.Fp??0))},
@@ -582,7 +585,7 @@ async function loadDates(keep){
   if (keep && prev && j.dates.some(d=>d.date===prev)) sel.value = prev;
   if (STATIC) GEN = j.generatedAt || "";
   LASTFETCH = j.lastFetch || null; LATEST = j.dates.length ? j.dates[0].date : null;
-  if (STATIC){ $("#jobMsg").textContent = j.generatedAt ? `資料更新於 ${j.generatedAt}；交易日 13:31 起發布收盤後即時行情暫行版、15:30 以官方資料校正，之後自動補齊投信與處置。` : ""; return j.dates.length; }
+  if (STATIC){ $("#jobMsg").textContent = j.generatedAt ? `資料更新於 ${j.generatedAt}；交易日約 13:35 發布 13:30 收盤價（收盤撮合後的即時行情）、官方報表公布後再核對，之後自動補齊投信與處置。` : ""; return j.dates.length; }
   $("#btnUpdate").textContent = "更新資料";
   showJob(j.job);
   if (j.job?.running) setTimeout(pollJob, 1500);

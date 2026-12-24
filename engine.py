@@ -15,7 +15,7 @@ TOL = 1e-8
 MACD_MIN = 120
 
 COND_KEYS = ["c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9", "c10", "c11", "c12", "luPrev", "mS", "mG", "mT", "disp"]
-STRAT_KEYS = [f"s{i}" for i in range(1, 15)]
+STRAT_KEYS = [f"s{i}" for i in range(1, 17)]
 TOP_LU20 = 50  # s14：近 20 日收盤漲停次數前 N 名
 TOP_LU20_MIN_CLOSE = 100  # s14：先篩收盤價 ≥ 100 元，再取前 N 名
 ALL_KEYS = COND_KEYS + STRAT_KEYS
@@ -34,6 +34,14 @@ def AND(*xs):
     if any(x is None for x in xs):
         return None
     return True
+
+
+def OR(*xs):
+    if any(x is True for x in xs):
+        return True
+    if any(x is None for x in xs):
+        return None
+    return False
 
 
 def tick(p):
@@ -343,9 +351,12 @@ class Engine:
         mkt, name, o, h, l, c, v, chg = b[:8]
         bp = bars[i - 1] if i > 0 else None
         hp = bp[3] if bp else None
+        bpp = bars[i - 2] if i > 1 else None
+        hpp = bpp[3] if bpp else None  # 前二交易日最高
         lp_ = bp[4] if bp else None
         vp = bp[6] if bp else None
         cp = bp[5] if bp else None
+        op = bp[2] if bp else None
         traded = c is not None
         ref = round(c - chg, 4) if (c is not None and chg is not None) else None
         chg_pct = (c / ref - 1) * 100 if ref else None
@@ -355,6 +366,9 @@ class Engine:
 
         def gt(a, b_):
             return None if a is None or b_ is None else a > b_
+
+        def ge(a, b_):  # 大於等於（含相等；容許浮點誤差）
+            return None if a is None or b_ is None else a >= b_ - TOL
 
         c1 = gt(h, hp)
         c2 = gt(v, vp)
@@ -419,7 +433,8 @@ class Engine:
         else:
             ref_h = max([x for x in (base_h, prior) if x is not None], default=None)
             c12 = None if ref_h is None else h > ref_h
-        c10 = AND(gt(l, lp_), None if (v is None or vp is None) else v < vp)
+        # 低點墊高・量縮：今日最低價 ≥ 前一交易日最低價，且今日量 < 前一交易日
+        c10 = AND(ge(l, lp_), None if (v is None or vp is None) else v < vp)
         lu_prev = P["lim"][i - 1] if (i > 0 and bp) else None
         # MACD
         k = P["pos"].get(i)
@@ -436,10 +451,12 @@ class Engine:
         disp, dinfo = self._disposal(code, i, traded and v is not None and v > 0)
         f = dict(c1=c1, c2=c2, c3=c3, c4=c4, c5=c5, c6=c6, c7=c7, c8=c8, c9=c9, c10=c10, c11=c11, c12=c12,
                  luPrev=lu_prev, mS=mS, mG=mG, mT=mT, disp=disp)
-        f.update(s1=AND(c1, c2), s2=AND(c3, c7), s3=AND(lu_prev, c4), s4=AND(c5, c6), s5=c10, s6=c8,
-                 s7=disp, s8=c9, s9=mS, s10=mG, s11=mT, s12=c11, s13=c12, s14=None)
+        f.update(s1=c1, s2=AND(c3, c7), s3=AND(OR(gt(cp, op), lu_prev), c4), s4=AND(c5, c6), s5=c10, s6=c8,
+                 s7=disp, s8=c9, s9=mS, s10=mG, s11=mT, s12=c11, s13=c12, s14=None,
+                 s15=AND(c1, gt(o, c)),  # 突破收黑K：今日最高 > 前日最高，且今日收盤 < 今日開盤
+                 s16=AND(gt(hp, hpp), gt(hp, h), gt(l, lp_)))  # 突破後回測：昨日最高 > 前天最高、今日最高 < 昨日最高、今日最低 > 昨日最低
         return dict(code=code, name=name, mkt=mkt, o=o, h=h, l=l, c=c, v=v, ref=ref, chg=chg_pct,
-                    hp=hp, lp=lp_, vp=vp, lu20n=lu20n, athp=athp, ma5=ma5, ma5p=ma5p, vinc=vinc, lu20d=lu20d,
+                    hp=hp, hpp=hpp, lp=lp_, op=op, cp=cp, vp=vp, lu20n=lu20n, athp=athp, ma5=ma5, ma5p=ma5p, vinc=vinc, lu20d=lu20d,
                     limit=P["limit_px"][i], F=F, Fp=Fp, Fsrc=Fsrc, pmO=pmO, pmC=pmC, cmO=cmO,
                     dif=dif, dea=dea, hist=hist, histp=histp, mn=mn, disp=dinfo, f=f)
 
