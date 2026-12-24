@@ -351,6 +351,8 @@ class Engine:
         mkt, name, o, h, l, c, v, chg = b[:8]
         bp = bars[i - 1] if i > 0 else None
         hp = bp[3] if bp else None
+        bpp = bars[i - 2] if i > 1 else None
+        hpp = bpp[3] if bpp else None  # 前二交易日最高
         lp_ = bp[4] if bp else None
         vp = bp[6] if bp else None
         cp = bp[5] if bp else None
@@ -452,9 +454,9 @@ class Engine:
         f.update(s1=c1, s2=AND(c3, c7), s3=AND(OR(gt(cp, op), lu_prev), c4), s4=AND(c5, c6), s5=c10, s6=c8,
                  s7=disp, s8=c9, s9=mS, s10=mG, s11=mT, s12=c11, s13=c12, s14=None,
                  s15=AND(c1, gt(o, c)),  # 突破收黑K：今日最高 > 前日最高，且今日收盤 < 今日開盤
-                 s16=AND(gt(hp, h), gt(l, lp_)))  # 突破後回測：今日最高 < 前日最高，且今日最低 > 前日最低
+                 s16=AND(gt(hp, hpp), gt(hp, h), gt(l, lp_)))  # 突破後回測：昨日最高 > 前天最高、今日最高 < 昨日最高、今日最低 > 昨日最低
         return dict(code=code, name=name, mkt=mkt, o=o, h=h, l=l, c=c, v=v, ref=ref, chg=chg_pct,
-                    hp=hp, lp=lp_, op=op, cp=cp, vp=vp, lu20n=lu20n, athp=athp, ma5=ma5, ma5p=ma5p, vinc=vinc, lu20d=lu20d,
+                    hp=hp, hpp=hpp, lp=lp_, op=op, cp=cp, vp=vp, lu20n=lu20n, athp=athp, ma5=ma5, ma5p=ma5p, vinc=vinc, lu20d=lu20d,
                     limit=P["limit_px"][i], F=F, Fp=Fp, Fsrc=Fsrc, pmO=pmO, pmC=pmC, cmO=cmO,
                     dif=dif, dea=dea, hist=hist, histp=histp, mn=mn, disp=dinfo, f=f)
 
