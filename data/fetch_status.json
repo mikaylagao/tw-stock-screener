@@ -1,1 +1,1 @@
-{"date": "20261225", "at": "2026-12-25T21:33:19", "published": false, "nodata": true, "detail": {"twse": {"ok": false, "n": 0, "expected": 1095, "nodata": true, "stale": []}, "tpex": {"ok": false, "n": 0, "expected": 900, "nodata": true, "stale": []}}}
+{"date": "20261228", "at": "2026-12-28T13:36:12", "published": true, "nodata": false, "detail": {"twse": {"ok": true, "n": 1095, "expected": 1095, "nodata": false, "stale": []}, "tpex": {"ok": true, "n": 900, "expected": 900, "nodata": false, "stale": []}}}
